@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay } from '../docs/lib.js';
 import { categorize, txFromEB } from '../supabase/functions/_shared/finance.ts';
 import { mergeWorkout, ruleMet } from '../supabase/functions/_shared/workouts.ts';
-import { aggregate } from '../supabase/functions/health-ingest/aggregate.ts';
+import { aggregate, sleepTotals } from '../supabase/functions/health-ingest/aggregate.ts';
 
 test('streak cuenta desde ayer si hoy no está hecho', () => {
   const today = new Date(2026, 11, 17);
@@ -42,8 +42,8 @@ test('aggregate agrupa por día local, sin duplicar pasos repetidos', () => {
   const { days, workouts } = aggregate(p, 'Europe/Madrid');
   const d = days['2026-12-17'];
   assert.equal(Object.values(d.step_parts).reduce((a, b) => a + b, 0), 1500);
-  assert.equal(d.sleep_parts['2026-12-17T07:00:00+01:00'].total, 450);
-  assert.equal(d.sleep_parts['2026-12-17T07:00:00+01:00'].deep, 60);
+  assert.equal(sleepTotals(d.sleep_parts).total, 450);
+  assert.equal(sleepTotals(d.sleep_parts).deep, 60);
   assert.equal(d.resting_hr, 58);
   assert.equal(workouts[0].kind, 'run');
   assert.equal(workouts[0].distance_km, 5.2);
@@ -117,4 +117,17 @@ test('finanzas: categorías y movimientos de Enable Banking', () => {
     creditor: { name: 'Netflix' }, remittance_information: ['Suscripción'], booking_date: '2026-12-10' }, 'acc-123456789');
   assert.deepEqual(t, { id: 'eb_acc-1234_R1', day: '2026-12-10', amount: -12.5, description: 'Netflix · Suscripción', category: 'Suscripciones', source: 'bank' });
   assert.equal(txFromEB({ transaction_amount: { amount: '1500' }, credit_debit_indicator: 'CRDT', debtor: { name: 'EMPRESA SL' }, remittance_information: ['NOMINA DIC'], booking_date: '2026-12-01' }, 'x').category, 'Nómina');
+});
+
+test('sueño: la misma noche reenviada varias veces cuenta una vez; códigos numéricos de Health Connect', () => {
+  // caso real del Redmi Watch: tres versiones de la noche que empieza a las 23:27
+  const sleep = [['2026-12-18T00:23:00Z', 56], ['2026-12-18T06:33:00Z', 426], ['2026-12-18T07:24:00Z', 477]]
+    .map(([end, min]) => ({ session_end_time: end, duration_seconds: min * 60, stages: [{ stage: 5, duration_seconds: 3600 }, { stage: 1, duration_seconds: 600 }] }));
+  const { days, workouts } = aggregate({ sleep, exercise: [{ type: '70', title: 'Pierna', start_time: '2026-12-18T17:00:00Z', duration_seconds: 3600 }] }, 'Atlantic/Canary');
+  const t = sleepTotals(days['2026-12-18'].sleep_parts);
+  assert.equal(t.total, 467); // 477 min menos 10 despierto
+  assert.equal(t.deep, 60);
+  assert.equal(workouts[0].kind, 'gym');
+  // una siesta que no se solapa sí se suma
+  assert.equal(sleepTotals({ ...days['2026-12-18'].sleep_parts, '2026-12-18T15:00': { end: '2026-12-18T15:30:00Z', total: 30, deep: 0, rem: 0 } }).total, 497);
 });

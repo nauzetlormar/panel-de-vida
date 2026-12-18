@@ -1,6 +1,6 @@
 // Recibe los datos del reloj (y de Hevy) que envía HC Webhook desde Health Connect, y los guarda por día.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { aggregate } from './aggregate.ts';
+import { aggregate, sleepTotals } from './aggregate.ts';
 import { autoHabits, saveWorkout } from '../_shared/workouts.ts';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -21,14 +21,15 @@ Deno.serve(async req => {
     for (const [day, patch] of Object.entries(days)) {
       const { data: cur } = await sb.from('health_daily').select('*').eq('id', day).maybeSingle();
       const step_parts = { ...(cur?.step_parts ?? {}), ...patch.step_parts };
-      const sleep_parts = { ...(cur?.sleep_parts ?? {}), ...patch.sleep_parts };
-      const sl = Object.values(sleep_parts) as { total: number; deep: number; rem: number }[];
+      // las partes antiguas (sin 'end') eran de antes de arreglar los duplicados: se descartan
+      const sleep_parts = Object.fromEntries(Object.entries({ ...(cur?.sleep_parts ?? {}), ...patch.sleep_parts }).filter(([, p]: any) => p.end));
+      const sl = Object.keys(sleep_parts).length ? sleepTotals(sleep_parts) : null;
       const { error } = await sb.from('health_daily').upsert({
         id: day, user_id: OWNER, day, step_parts, sleep_parts,
         steps: Object.keys(step_parts).length ? sum(step_parts) : cur?.steps ?? null,
-        sleep_min: sl.length ? sl.reduce((a, s) => a + s.total, 0) : null,
-        deep_min: sl.length ? sl.reduce((a, s) => a + s.deep, 0) : null,
-        rem_min: sl.length ? sl.reduce((a, s) => a + s.rem, 0) : null,
+        sleep_min: sl ? sl.total : cur?.sleep_min ?? null,
+        deep_min: sl ? sl.deep : cur?.deep_min ?? null,
+        rem_min: sl ? sl.rem : cur?.rem_min ?? null,
         resting_hr: patch.resting_hr ?? cur?.resting_hr ?? null,
       });
       if (error) throw error;
