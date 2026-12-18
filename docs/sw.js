@@ -1,5 +1,5 @@
 // Service worker: la app abre sin conexión (última versión vista) y recibe notificaciones push.
-const CACHE = 'pv-v1';
+const CACHE = 'pv-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
@@ -8,7 +8,8 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.hostname.endsWith('supabase.co')) return; // datos siempre en vivo
   e.respondWith(
-    fetch(e.request).then(r => {
+    // archivos de la app: siempre pregunta si hay versión nueva (así una actualización llega al momento)
+    fetch(u.origin === location.origin ? new Request(e.request, { cache: 'no-cache' }) : e.request).then(r => {
       if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
       return r;
     }).catch(() => caches.match(e.request))
