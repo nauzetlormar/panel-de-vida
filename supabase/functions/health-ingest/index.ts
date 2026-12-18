@@ -11,7 +11,9 @@ const sum = (o: Record<string, number> = {}) => Object.values(o).reduce((a, b) =
 
 Deno.serve(async req => {
   if (req.method !== 'POST') return new Response('POST only', { status: 405 });
-  if (req.headers.get('x-api-key') !== Deno.env.get('INGEST_KEY')) return new Response('unauthorized', { status: 401 });
+  // la clave puede ir en la cabecera x-api-key o en la URL (?key=…), porque HC Webhook solo pide una URL
+  const key = req.headers.get('x-api-key') ?? new URL(req.url).searchParams.get('key');
+  if (!key || key !== Deno.env.get('INGEST_KEY')) return new Response('unauthorized', { status: 401 });
 
   try {
     const { days, workouts } = aggregate(await req.json(), TZ);

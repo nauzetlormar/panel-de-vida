@@ -90,11 +90,10 @@ npx supabase secrets set --project-ref TU_PROYECTO OWNER_USER_ID=... INGEST_KEY=
 
 1. **Mi Fitness** (Android): **Perfil → Añadir cuentas de terceros → Health Connect**, y permite todo (pasos, sueño, frecuencia cardiaca, ejercicio).
    **Hevy**: **Perfil → ⚙ → Integraciones → Health Connect**, y permite escribir entrenamientos.
-2. Instala **HC Webhook** desde Google Play (`com.hcwebhook.app`) y dale permiso de lectura de *Pasos, Sueño, Frecuencia cardiaca en reposo y Ejercicio*.
+2. Instala **HC Webhook**: gratis desde GitHub (https://github.com/mcnaveen/health-connect-webhook/releases, archivo `app-foss-release.apk`; en Google Play es de pago) y dale permiso de lectura de *Pasos, Sueño, Frecuencia cardiaca en reposo y Ejercicio*.
 3. Añade un webhook:
-   - URL: `https://TU_PROYECTO.supabase.co/functions/v1/health-ingest`
-   - Cabecera: `x-api-key` = tu `INGEST_KEY`
-   - Intervalo: 60 min (el mínimo es 15).
+   - En la pestaña **Webhooks**, pega en **New Webhook URL**: `https://TU_PROYECTO.supabase.co/functions/v1/health-ingest?key=TU_INGEST_KEY` y pulsa **Add Webhook**.
+   - En **Home**: modo **Interval**, 60 min, y **Save configuration**.
 4. **Ajustes de Android → Apps → HC Webhook → Batería → Sin restricciones**, y lo mismo para Mi Fitness. Xiaomi cierra las apps en segundo plano si no lo haces.
 5. Pulsa **Sync now** en HC Webhook y comprueba que aparecen tus pasos y tu sueño en **Hoy**.
 
