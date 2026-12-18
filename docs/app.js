@@ -989,7 +989,7 @@ async function refreshBank() {
 }
 
 function showLogin() {
-  document.querySelector('nav').hidden = true;
+  document.body.classList.add('loggedout');
   $('#main').innerHTML = `<div class="card login glow"><h2>Entrar</h2>
     <form class="stack" id="login"><label for="le">Email</label><input id="le" name="email" type="email" autocomplete="email" required>
     <label for="lp">Contraseña</label><input id="lp" name="password" type="password" autocomplete="current-password" minlength="8" required>
@@ -1000,7 +1000,7 @@ function showLogin() {
     const { error } = mode === 'up' ? await db.sb.auth.signUp(f) : await db.sb.auth.signInWithPassword(f);
     if (error) return toast(error.message);
     if (!(await db.session())) return toast('Revisa tu email para confirmar la cuenta y vuelve a entrar.');
-    document.querySelector('nav').hidden = false; boot();
+    document.body.classList.remove('loggedout'); boot();
   });
 }
 

@@ -390,3 +390,4 @@ a.gear.on svg { filter: drop-shadow(0 0 4px var(--neon)); }
   background: color-mix(in srgb, var(--s) 6%, transparent); border: 1px solid color-mix(in srgb, var(--s) 25%, transparent); }
 .swatchbtn i { width: 18px; height: 18px; border-radius: 50%; background: var(--s); box-shadow: 0 0 10px var(--s); flex: none; }
 .swatchbtn.on { border-color: var(--s); box-shadow: 0 0 0 1px var(--s), 0 0 16px -4px var(--s); }
+body.loggedout nav, body.loggedout a.gear { display: none; }
