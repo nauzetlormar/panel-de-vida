@@ -56,6 +56,9 @@ declare t text;
 begin
   foreach t in array array['habits','habit_logs','tasks','notes','goals','goal_entries','goal_steps','cal_categories','fin_tx','shopping','wishes','debts','settings','books','shows','health_daily','workouts','meals','summaries','push_subs','integrations'] loop
     execute format('alter table %I enable row level security', t);
+    -- acceso por la API solo con sesión iniciada (y para las funciones); funciona aunque el proyecto no lo conceda por defecto
+    execute format('grant select, insert, update, delete on %I to authenticated, service_role', t);
+    execute format('revoke all on %I from anon', t);
     execute format('drop policy if exists own on %I', t);
     execute format('create policy own on %I for all using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
     if t not in ('push_subs', 'integrations') and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = t) then
