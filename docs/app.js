@@ -610,8 +610,8 @@ const VIEWS = {
           <ul class="list">${ms.map(m => `<li><span class="grow">${esc(m.text)}<div class="meta num">${m.kcal} kcal · P ${m.protein} · C ${m.carbs} · G ${m.fat}</div></span><button class="x" data-act="delmeal" data-id="${m.id}" aria-label="Borrar comida">×</button></li>`).join('')}</ul></div>` : ''; }).join('') || '<p class="muted">Semana nueva: aún no hay comidas.</p>'}</div>
 
       <div class="card full"><h2>Entrenos de la semana</h2>
-        <div class="toolbar" style="margin:0 0 6px"><span class="meta grow">Llegan solos del reloj, Hevy (vía Health Connect) y Strava. Pulsa ✎ para corregir distancia o tiempo.</span>
-          ${stravaOn ? '<button class="btn" data-act="stravasync">↻ Strava</button>' : '<button class="btn" data-act="strava">Conectar Strava</button>'}</div>
+        <div class="toolbar" style="margin:0 0 6px"><span class="meta grow">Llegan solos del reloj y de Hevy (vía Health Connect)${STRAVA_CLIENT_ID ? ' y de Strava' : ''}. Pulsa ✎ para corregir distancia o tiempo.</span>
+          ${!STRAVA_CLIENT_ID ? '' : stravaOn ? '<button class="btn" data-act="stravasync">↻ Strava</button>' : '<button class="btn" data-act="strava">Conectar Strava</button>'}</div>
         ${week.map(k => { const ws = wWork.filter(w => w.day === k); return ws.length ? `<div class="dayblock"><div class="dh2"><b>${dayLabel(k)}</b></div><ul class="list">${ws.map(wItem).join('')}</ul></div>` : ''; }).join('') || '<p class="muted">Semana nueva: aún no hay entrenos.</p>'}
         <form class="row" data-form="workout" style="margin-top:14px"><label class="vh" for="wk">Tipo</label><select id="wk" name="kind" style="flex:1 1 110px"><option value="gym">Gym</option><option value="run">Carrera</option><option value="otro">Otro</option></select>
           <label class="vh" for="wday">Día</label><select id="wday" name="day" style="flex:1 1 110px">${week.map(k => `<option value="${k}">${dayLabel(k)}</option>`).join('')}</select>

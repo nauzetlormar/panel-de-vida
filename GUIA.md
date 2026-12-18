@@ -97,7 +97,7 @@ npx supabase secrets set --project-ref TU_PROYECTO OWNER_USER_ID=... INGEST_KEY=
 4. **Ajustes de Android → Apps → HC Webhook → Batería → Sin restricciones**, y lo mismo para Mi Fitness. Xiaomi cierra las apps en segundo plano si no lo haces.
 5. Pulsa **Sync now** en HC Webhook y comprueba que aparecen tus pasos y tu sueño en **Hoy**.
 
-6. **Strava**: en la app, **Salud → Conectar Strava**, y autoriza. Desde entonces se sincroniza cada hora, y también con el botón **↻ Strava**.
+6. **Strava (opcional, solo con suscripción de Strava):** desde junio de 2026 Strava exige suscripción para crear una app de su API. Sin ella no hace falta: las carreras grabadas con el reloj ya llegan por Health Connect. Si la tienes: crea la app, pon el Client ID en `config.js` y el secreto en Supabase, y en la app pulsa **Salud → Conectar Strava**. Desde entonces se sincroniza cada hora, y también con el botón **↻ Strava**.
 
 Hábitos automáticos: **Caminar 6.000 pasos** se marca solo con los pasos del reloj, y **Moverme 30 min** con 30 min de entreno en el día.
 
