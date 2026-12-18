@@ -131,3 +131,12 @@ test('sueño: la misma noche reenviada varias veces cuenta una vez; códigos num
   // una siesta que no se solapa sí se suma
   assert.equal(sleepTotals({ ...days['2026-12-18'].sleep_parts, '2026-12-18T15:00': { end: '2026-12-18T15:30:00Z', total: 30, deep: 0, rem: 0 } }).total, 497);
 });
+
+test('categorías de comercios habituales en Canarias', () => {
+  assert.equal(categorize('GM OIL STA CRUZ', -40), 'Transporte');
+  assert.equal(categorize('PARKIA TRINIDAD T', -4), 'Transporte');
+  assert.equal(categorize('Psicóloga · sesión', -55), 'Salud');
+  assert.equal(categorize('DELIKIA SP', -1.2), 'Restaurantes');
+  assert.equal(categorize('ANTHROPIC CLAUDE', -18), 'Suscripciones');
+  assert.equal(categorize('COMPRA CON TARJETA', -30), 'Otros');
+});
