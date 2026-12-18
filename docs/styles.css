@@ -1,6 +1,6 @@
 :root {
   /* Todo el tema sale de --neon: cambiarlo (Ajustes → Tema) recolorea la app entera */
-  --neon: var(--neon);
+  --neon: #3dff9a;
   --bg: color-mix(in srgb, var(--neon) 3%, #020403);
   --surf: color-mix(in srgb, var(--neon) 9%, #090e0b);
   --surf2: color-mix(in srgb, var(--neon) 13%, #0c1510);
