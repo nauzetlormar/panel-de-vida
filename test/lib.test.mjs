@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay } from '../docs/lib.js';
+import { categorize, txFromEB } from '../supabase/functions/_shared/finance.ts';
+import { mergeWorkout, ruleMet } from '../supabase/functions/_shared/workouts.ts';
+import { aggregate } from '../supabase/functions/health-ingest/aggregate.ts';
+
+test('streak cuenta desde ayer si hoy no está hecho', () => {
+  const today = new Date(2026, 11, 17);
+  assert.equal(streak(['2026-12-16', '2026-12-15', '2026-12-13'], today), 2);
+  assert.equal(streak(['2026-12-17', '2026-12-16'], today), 2);
+  assert.equal(streak([], today), 0);
+});
+
+test('remindAt', () => {
+  const due = new Date(2026, 11, 20, 10, 30);
+  assert.equal(ymd(remindAt(due, 'eve')), '2026-12-19');
+  assert.equal(remindAt(due, 'eve').getHours(), 20);
+  assert.equal(+remindAt(due, '1h'), +due - 3600e3);
+  assert.equal(remindAt(due, 'morning').getHours(), 9);
+  assert.equal(remindAt(due, 'none'), null);
+  assert.equal(remindAt(null, 'eve'), null);
+});
+
+test('yearPct', () => {
+  assert.equal(yearPct(new Date(2026, 0, 1)), 0);
+  assert.equal(yearPct(new Date(2026, 6, 3)), 50);
+});
+
+test('aggregate agrupa por día local, sin duplicar pasos repetidos', () => {
+  const p = {
+    steps: [
+      { count: 1000, start_time: '2026-12-16T23:30:00Z', end_time: '2026-12-16T23:45:00Z' }, // 00:30 en Madrid → 17
+      { count: 500, start_time: '2026-12-17T08:00:00+01:00', end_time: '2026-12-17T09:00:00+01:00' },
+      { count: 500, start_time: '2026-12-17T08:00:00+01:00', end_time: '2026-12-17T09:00:00+01:00' },
+    ],
+    sleep: [{ session_end_time: '2026-12-17T07:00:00+01:00', duration_seconds: 27000,
+      stages: [{ stage: 'deep', duration_seconds: 3600 }, { stage: 'rem', duration_seconds: 5400 }, { stage: 'light', duration_seconds: 18000 }] }],
+    resting_heart_rate: [{ bpm: 58, time: '2026-12-17T06:00:00+01:00' }],
+    exercise: [{ type: 'RUNNING', start_time: '2026-12-17T18:00:00+01:00', duration_seconds: 1800, distance_meters: 5200 }],
+  };
+  const { days, workouts } = aggregate(p, 'Europe/Madrid');
+  const d = days['2026-12-17'];
+  assert.equal(Object.values(d.step_parts).reduce((a, b) => a + b, 0), 1500);
+  assert.equal(d.sleep_parts['2026-12-17T07:00:00+01:00'].total, 450);
+  assert.equal(d.sleep_parts['2026-12-17T07:00:00+01:00'].deep, 60);
+  assert.equal(d.resting_hr, 58);
+  assert.equal(workouts[0].kind, 'run');
+  assert.equal(workouts[0].distance_km, 5.2);
+  assert.equal(workouts[0].duration_min, 30);
+});
+
+test('parseTime y fmtTime', () => {
+  assert.equal(parseTime('54:30'), 3270);
+  assert.equal(parseTime('1:02:10'), 3730);
+  assert.equal(parseTime('55'), 3300);
+  assert.equal(parseTime(''), null);
+  assert.equal(parseTime('abc'), null);
+  assert.equal(fmtTime(3270), '54:30');
+  assert.equal(fmtTime(3730), '1:02:10');
+});
+
+test('goalProgress: 10K bajo 55 min solo es 100% al bajar de 55', () => {
+  const g = { direction: 'down', target: 3300 };
+  assert.equal(goalProgress(g, []), 0);
+  assert.equal(goalProgress(g, [{ day: '2026-01-01', value: 3720 }]), 0);
+  assert.equal(goalProgress(g, [{ day: '2026-01-01', value: 3720 }, { day: '2026-02-01', value: 3510 }]), 50);
+  assert.equal(goalProgress(g, [{ day: '2026-01-01', value: 3720 }, { day: '2026-03-01', value: 3301 }]), 99);
+  assert.equal(goalProgress(g, [{ day: '2026-01-01', value: 3720 }, { day: '2026-03-01', value: 3299 }]), 100);
+  const up = { direction: 'up', target: 9000 };
+  assert.equal(goalProgress(up, [{ day: '2026-01-01', value: 3000 }, { day: '2026-02-01', value: 4500 }]), 50);
+  assert.equal(goalProgress(up, [{ day: '2026-01-01', value: 9500 }]), 100);
+});
+
+test('mergeWorkout: distancia y tiempo del reloj, nombre de Strava', () => {
+  const watch = { id: 'hc_1', source: 'watch', kind: 'run', title: 'running', duration_min: 31, distance_km: 5.3, start_at: 'a' };
+  const strava = { id: 'strava_9', source: 'strava', kind: 'run', title: 'Rodaje al amanecer', duration_min: 30, distance_km: 5.1, start_at: 'b' };
+  for (const m of [mergeWorkout(watch, strava), mergeWorkout(strava, watch)]) {
+    assert.equal(m.title, 'Rodaje al amanecer');
+    assert.equal(m.distance_km, 5.3);
+    assert.equal(m.duration_min, 31);
+    assert.equal(m.source, 'strava+watch');
+  }
+  assert.equal(mergeWorkout(watch, strava).id, 'hc_1'); // conserva la fila existente
+  assert.deepEqual(mergeWorkout(undefined, strava), strava);
+});
+
+test('ruleMet', () => {
+  assert.equal(ruleMet('steps:6000', 6000, 0), true);
+  assert.equal(ruleMet('steps:6000', 5999, 90), false);
+  assert.equal(ruleMet('move', 20000, 29), false);
+  assert.equal(ruleMet('move', 0, 30), true);
+  assert.equal(ruleMet(null, 99999, 999), false);
+});
+
+test('goalProgress con hitos (objetivo sin cantidad)', () => {
+  const g = { kind: 'hitos', done: false };
+  assert.equal(goalProgress(g, [], []), 0);
+  assert.equal(goalProgress(g, [], [{ done: true }, { done: false }, { done: false }, { done: true }]), 50);
+  assert.equal(goalProgress(g, [], [{ done: true }, { done: true }]), 100);
+  assert.equal(goalProgress({ ...g, done: true }, [], []), 100);
+});
+
+test('layoutDay pone en columnas los eventos que se solapan', () => {
+  const l = layoutDay([{ id: 'a', s: 540, e: 600 }, { id: 'b', s: 570, e: 630 }, { id: 'c', s: 600, e: 660 }, { id: 'd', s: 720, e: 780 }]);
+  assert.deepEqual([l.a.col, l.b.col, l.c.col], [0, 1, 0]);
+  assert.equal(l.a.cols, 2);
+  assert.deepEqual(l.d, { col: 0, cols: 1 });
+});
+
+test('finanzas: categorías y movimientos de Enable Banking', () => {
+  assert.equal(categorize('MERCADONA LAS PALMAS', -42), 'Supermercado');
+  assert.equal(categorize('Bizum de Ana', 20), 'Transferencias');
+  assert.equal(categorize('xyz', 15), 'Ingresos');
+  assert.equal(categorize('xyz', -15), 'Otros');
+  const t = txFromEB({ entry_reference: 'R1', transaction_amount: { amount: '12.50', currency: 'EUR' }, credit_debit_indicator: 'DBIT',
+    creditor: { name: 'Netflix' }, remittance_information: ['Suscripción'], booking_date: '2026-12-10' }, 'acc-123456789');
+  assert.deepEqual(t, { id: 'eb_acc-1234_R1', day: '2026-12-10', amount: -12.5, description: 'Netflix · Suscripción', category: 'Suscripciones', source: 'bank' });
+  assert.equal(txFromEB({ transaction_amount: { amount: '1500' }, credit_debit_indicator: 'CRDT', debtor: { name: 'EMPRESA SL' }, remittance_information: ['NOMINA DIC'], booking_date: '2026-12-01' }, 'x').category, 'Nómina');
+});

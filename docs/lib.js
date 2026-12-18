@@ -1,0 +1,80 @@
+// Funciones puras (sin DOM), probadas en test/lib.test.mjs.
+
+export const pad = n => String(n).padStart(2, '0');
+export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+export const monthStart = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`;
+
+export function yearPct(d) {
+  const start = new Date(d.getFullYear(), 0, 1), end = new Date(d.getFullYear() + 1, 0, 1);
+  return Math.floor(((d - start) / (end - start)) * 100);
+}
+
+// Días seguidos con el hábito hecho. Si hoy aún no está hecho, la racha cuenta desde ayer.
+export function streak(daysDone, today) {
+  const set = new Set(daysDone);
+  let d = set.has(ymd(today)) ? today : addDays(today, -1), n = 0;
+  while (set.has(ymd(d))) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+// Momento del aviso a partir de la fecha de la tarea. mode: none | 1h | eve (día anterior 20:00) | morning (mismo día 9:00)
+export function remindAt(due, mode) {
+  if (!due || mode === 'none') return null;
+  const d = new Date(due);
+  if (mode === '1h') return new Date(d - 3600e3);
+  if (mode === 'eve') { const x = addDays(d, -1); x.setHours(20, 0, 0, 0); return x; }
+  if (mode === 'morning') { const x = new Date(d); x.setHours(9, 0, 0, 0); return x; }
+  return null;
+}
+
+export const fmtMin = m => m == null ? '–' : `${Math.floor(m / 60)}h ${pad(m % 60)}`;
+
+export const weekStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return addDays(x, -((x.getDay() + 6) % 7)); }; // lunes
+export const dayOfYear = d => Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 1)) / 864e5);
+
+// "54:30" → 3270 s, "1:02:10" → 3730 s, "55" → 3300 s (minutos). null si no se entiende.
+export function parseTime(s) {
+  if (!String(s ?? '').trim()) return null;
+  const p = String(s).trim().split(':').map(Number);
+  if ( p.some(n => !Number.isFinite(n) || n < 0)) return null;
+  if (p.length === 1) return Math.round(p[0] * 60);
+  if (p.length === 2) return p[0] * 60 + p[1];
+  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+  return null;
+}
+export const fmtTime = sec => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60); return (h ? `${h}:${pad(m)}` : `${m}`) + `:${pad(s)}`; };
+
+// Progreso 0..100. Hitos: pasos hechos / total (o 100 si está marcado como conseguido).
+// Cantidad 'down': bajar desde la primera marca hasta el objetivo (100 solo al alcanzarlo). 'up': último valor / objetivo.
+export function goalProgress(goal, entries = [], steps = []) {
+  if (goal.kind === 'hitos') {
+    if (goal.done) return 100;
+    const d = steps.filter(s => s.done).length;
+    return steps.length ? Math.round((d / steps.length) * 100) : 0;
+  }
+  if (!entries.length || !goal.target) return 0;
+  const vals = [...entries].sort((a, b) => a.day.localeCompare(b.day)).map(e => +e.value), t = +goal.target;
+  if (goal.direction === 'down') {
+    const best = Math.min(...vals), base = vals[0];
+    if (best <= t) return 100;
+    return Math.max(0, Math.min(99, Math.round(((base - best) / (base - t)) * 100)));
+  }
+  const last = vals.at(-1);
+  return last >= t ? 100 : Math.max(0, Math.min(99, Math.round((last / t) * 100)));
+}
+
+// Columnas para eventos que se solapan en un mismo día (como Google Calendar). evs: [{id, s, e}] en minutos.
+export function layoutDay(evs) {
+  const out = {}, sorted = [...evs].sort((a, b) => a.s - b.s || b.e - a.e);
+  let group = [], cols = [], groupEnd = -1;
+  const flush = () => { group.forEach(id => { out[id].cols = cols.length; }); group = []; cols = []; };
+  for (const ev of sorted) {
+    if (ev.s >= groupEnd) { flush(); groupEnd = -1; }
+    let col = cols.findIndex(end => end <= ev.s);
+    if (col < 0) { col = cols.length; cols.push(ev.e); } else cols[col] = ev.e;
+    out[ev.id] = { col }; group.push(ev.id); groupEnd = Math.max(groupEnd, ev.e);
+  }
+  flush();
+  return out;
+}
