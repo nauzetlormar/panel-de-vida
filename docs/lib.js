@@ -78,3 +78,13 @@ export function layoutDay(evs) {
   flush();
   return out;
 }
+
+// Festivos nacionales de España del año: fijos + Viernes Santo (Pascua por el algoritmo de Meeus). { 'aaaa-mm-dd': nombre }
+export function holidays(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const easter = new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+  const fixed = { '01-01': 'Año Nuevo', '01-06': 'Reyes', '05-01': 'Día del Trabajo', '08-15': 'Asunción', '10-12': 'Fiesta Nacional',
+    '11-01': 'Todos los Santos', '12-06': 'Constitución', '12-08': 'Inmaculada', '12-25': 'Navidad' };
+  return { ...Object.fromEntries(Object.entries(fixed).map(([md, n]) => [`${y}-${md}`, n])), [ymd(addDays(easter, -2))]: 'Viernes Santo' };
+}

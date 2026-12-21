@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay } from '../docs/lib.js';
+import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays } from '../docs/lib.js';
 import { categorize, txFromEB } from '../supabase/functions/_shared/finance.ts';
 import { mergeWorkout, ruleMet } from '../supabase/functions/_shared/workouts.ts';
 import { aggregate, sleepTotals } from '../supabase/functions/health-ingest/aggregate.ts';
@@ -139,4 +139,11 @@ test('categorías de comercios habituales en Canarias', () => {
   assert.equal(categorize('DELIKIA SP', -1.2), 'Restaurantes');
   assert.equal(categorize('ANTHROPIC CLAUDE', -18), 'Suscripciones');
   assert.equal(categorize('COMPRA CON TARJETA', -30), 'Otros');
+});
+
+test('festivos nacionales: Viernes Santo cambia cada año', () => {
+  assert.equal(holidays(2026)['2026-04-03'], 'Viernes Santo');
+  assert.equal(holidays(2027)['2027-03-26'], 'Viernes Santo');
+  assert.equal(holidays(2027)['2027-12-25'], 'Navidad');
+  assert.equal(Object.keys(holidays(2027)).length, 10);
 });

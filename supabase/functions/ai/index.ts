@@ -2,19 +2,29 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-const MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-flash-latest';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (b: unknown, status = 200) => Response.json(b, { status, headers: cors });
 
+// Si el modelo principal está saturado o sin cupo (429/5xx), prueba con el ligero, que tiene más cupo gratis.
+const MODELS = [Deno.env.get('GEMINI_MODEL') ?? 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+
 async function gemini(prompt: string, asJson: boolean) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY')! },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: asJson ? { responseMimeType: 'application/json' } : {} }),
-  });
-  if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const text = (await r.json()).candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-  return asJson ? JSON.parse(text) : text.trim();
+  let last = '';
+  for (const model of MODELS) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY')! },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: asJson ? { responseMimeType: 'application/json' } : {} }),
+    });
+    if (r.ok) {
+      const text = (await r.json()).candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+      return asJson ? JSON.parse(text) : text.trim();
+    }
+    last = `Gemini ${r.status} (${model}): ${(await r.text()).slice(0, 200)}`;
+    console.error(last);
+    if (r.status !== 429 && r.status < 500) break;
+  }
+  throw new Error(last);
 }
 
 async function summary(user: string) {
@@ -76,6 +86,7 @@ Responde SOLO JSON: {"title": texto, ${isBook ? '"author": texto,' : '"kind": "p
     if (action === 'summary') { await summary(user); return json({ ok: true }); }
     return json({ error: 'acción desconocida' }, 400);
   } catch (e) {
+    console.error(e);
     return json({ error: String((e as Error).message ?? e) }, 500);
   }
 });

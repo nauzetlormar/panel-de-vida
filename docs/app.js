@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY, STRAVA_CLIENT_ID, TMDB_API_KEY } from './config.js';
-import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay } from './lib.js';
+import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays } from './lib.js';
 
 const TABLES = ['habits', 'habit_logs', 'tasks', 'cal_categories', 'notes', 'goals', 'goal_entries', 'goal_steps', 'health_daily', 'workouts', 'meals', 'summaries', 'fin_tx', 'shopping', 'wishes', 'debts', 'settings', 'books', 'shows'];
 const THEMES = [['Verde neón', '#3dff9a'], ['Menta', '#3dffd8'], ['Cian', '#3dd8ff'], ['Azul', '#5b8cff'], ['Violeta', '#b07cff'],
@@ -11,6 +11,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const MONTHS_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const WD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const HOUR_H = 48; // px por hora en el calendario
+const holiday = k => holidays(+k.slice(0, 4))[k];
 const C_IN = '#1bb86d', C_OUT = '#9d74ee'; // validados (daltonismo y contraste) sobre el fondo oscuro
 const BELL = '<svg class="bell" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 const DEFAULT_HABITS = [
@@ -68,7 +69,12 @@ async function supaBackend() {
     load: async (t, cols = '*') => ok(await sb.from(t).select(cols).limit(10000)),
     put: async (t, row) => ok(await sb.from(t).upsert(row)),
     del: async (t, id) => ok(await sb.from(t).delete().eq('id', id)),
-    fn: async (name, body) => ok(await sb.functions.invoke(name, { body })),
+    fn: async (name, body) => {
+      const { data, error } = await sb.functions.invoke(name, { body });
+      // el mensaje real del servidor viene en el cuerpo de la respuesta, no en error.message
+      if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
+      return data;
+    },
     live: cb => sb.channel('pv').on('postgres_changes', { event: '*', schema: 'public' }, p => cb(p.table, p.eventType, p.new, p.old)).subscribe(),
   };
 }
@@ -247,6 +253,9 @@ const cats = () => [...S.cal_categories].sort((a, b) => (a.sort ?? 0) - (b.sort 
 const catColor = id => S.cal_categories.find(c => c.id === id)?.color ?? 'var(--neon)';
 const monthKey = (y, m) => `${y}-${pad(m + 1)}`;
 
+// comidas habituales: se guardan con sus macros para añadirlas sin volver a llamar a la IA
+const favMeals = () => S.settings.find(x => x.id === 'favmeals')?.value ?? [];
+const saveFavs = list => put('settings', { id: 'favmeals', value: list });
 const budgetV = () => S.settings.find(x => x.id === 'budget')?.value ?? {};
 const budget = () => +(budgetV().limit ?? 0);
 const EXP_CATS = FIN_CATS.filter(c => c !== 'Nómina' && c !== 'Ingresos');
@@ -468,7 +477,7 @@ const VIEWS = {
           const d = addDays(start, i), k = ymd(d);
           const evs = S.tasks.filter(x => x.due_at && ymd(new Date(x.due_at)) === k).sort((a, b) => a.due_at.localeCompare(b.due_at));
           return `<div class="cell ${k === today() ? 'today' : ''} ${d.getMonth() !== month ? 'other' : ''}" data-act="newon" data-day="${k}" role="button" tabindex="0" aria-label="Añadir el ${d.getDate()} de ${MONTHS_L[d.getMonth()]}">
-            <div class="ch"><b class="num">${d.getDate()}</b></div>
+            <div class="ch"><b class="num">${d.getDate()}</b></div>${holiday(k) ? `<div class="hol">${esc(holiday(k))}</div>` : ''}
             ${evs.slice(0, 3).map(x => `<button class="ev ${x.done ? 'done' : ''}" data-act="editev" data-id="${x.id}" style="--c:${catColor(x.category_id)}" title="${evTitle(x)}"><span class="num">${hm(x.due_at)}</span> ${esc(x.title)}</button>`).join('')}
             ${evs.length > 3 ? `<div class="meta">+${evs.length - 3} más</div>` : ''}</div>`;
         }).join('')}</div>`;
@@ -492,7 +501,7 @@ const VIEWS = {
         const lay = layoutDay(evs);
         const allDay = S.workouts.filter(w => w.day === k && !w.start_at).map(w => `<div class="ev w" style="--c:${catColor('c_deporte')}">${wIcon(w.kind)} ${esc(w.title || w.kind)}</div>`).join('');
         return {
-          head: `<div class="dh ${k === today() ? 'today' : ''}"><span>${WD[d.getDay()].slice(0, 3)}</span><b class="num">${d.getDate()}</b>${allDay}</div>`,
+          head: `<div class="dh ${k === today() ? 'today' : ''}"><span>${WD[d.getDay()].slice(0, 3)}</span><b class="num">${d.getDate()}</b>${holiday(k) ? `<div class="hol">${esc(holiday(k))}</div>` : ''}${allDay}</div>`,
           col: `<div class="daycol" data-act="slot" data-day="${k}" aria-label="${WD[d.getDay()]} ${d.getDate()}: toca una hora para añadir">
             ${evs.map(ev => `<div class="evpos" style="top:${(ev.s / 60) * HOUR_H}px;height:${Math.max(22, ((ev.e - ev.s) / 60) * HOUR_H - 2)}px;left:calc(${(lay[ev.id].col / lay[ev.id].cols) * 100}% + 2px);width:calc(${100 / lay[ev.id].cols}% - 4px)">${ev.html}</div>`).join('')}
             ${k === today() ? `<div class="nowline" style="top:${(nowMin / 60) * HOUR_H}px"></div>` : ''}</div>`,
@@ -511,11 +520,12 @@ const VIEWS = {
   },
 
   tareas() {
-    const pending = S.tasks.filter(x => !x.done).sort((a, b) => (a.due_at ?? '9').localeCompare(b.due_at ?? '9'));
-    const done = S.tasks.filter(x => x.done).slice(-8).reverse();
+    // lo que tiene fecha y hora vive en la Agenda; el to-do es solo lo que no tiene fecha
+    const pending = S.tasks.filter(x => !x.done && !x.due_at);
+    const done = S.tasks.filter(x => x.done && !x.due_at).slice(-8).reverse();
     const notes = [...S.notes].sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
-    return `<section class="grid">
-      <div class="card span2"><h2>To-do</h2><ul class="list">${pending.map(taskItem).join('') || '<li class="muted">Todo hecho ✨</li>'}</ul>
+    return `<section class="grid halves">
+      <div class="card"><h2>To-do</h2><ul class="list">${pending.map(taskItem).join('') || '<li class="muted">Todo hecho ✨</li>'}</ul>
         <form class="stack" data-form="task">
           <label class="vh" for="tt">Tarea</label><input id="tt" name="title" placeholder="Nueva tarea o cita…" required autocomplete="off">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -606,8 +616,9 @@ const VIEWS = {
       <div class="card full"><h2>Comidas de la semana</h2>
         <div class="macros"><div><b class="num">${tot(todayMeals, 'kcal')}</b><span>kcal hoy</span></div><div><b class="num">${tot(todayMeals, 'protein')}g</b><span>proteína</span></div><div><b class="num">${tot(todayMeals, 'carbs')}g</b><span>carbos</span></div><div><b class="num">${tot(todayMeals, 'fat')}g</b><span>grasa</span></div></div>
         <form class="row" data-form="meal"><label class="vh" for="mt">Qué has comido</label><input id="mt" name="text" placeholder="Ej: 150 g de pollo con arroz y ensalada" required autocomplete="off" style="flex:3 1 220px"><button class="btn primary">Calcular con IA</button></form>
+        ${favMeals().length ? `<div class="favs"><span class="meta">Habituales:</span>${favMeals().map((m, i) => `<span class="chip"><button data-act="addfav" data-i="${i}" title="${m.kcal} kcal · P ${m.protein} · C ${m.carbs} · G ${m.fat}">＋ ${esc(m.text)}</button><button class="x" data-act="delfav" data-i="${i}" aria-label="Quitar ${esc(m.text)} de habituales">×</button></span>`).join('')}</div>` : ''}
         ${week.map(k => { const ms = wMeals.filter(m => m.day === k); return ms.length ? `<div class="dayblock"><div class="dh2"><b>${dayLabel(k)}</b><span class="meta num">${tot(ms, 'kcal')} kcal · P ${tot(ms, 'protein')} · C ${tot(ms, 'carbs')} · G ${tot(ms, 'fat')}</span></div>
-          <ul class="list">${ms.map(m => `<li><span class="grow">${esc(m.text)}<div class="meta num">${m.kcal} kcal · P ${m.protein} · C ${m.carbs} · G ${m.fat}</div></span><button class="x" data-act="delmeal" data-id="${m.id}" aria-label="Borrar comida">×</button></li>`).join('')}</ul></div>` : ''; }).join('') || '<p class="muted">Semana nueva: aún no hay comidas.</p>'}</div>
+          <ul class="list">${ms.map(m => `<li><span class="grow">${esc(m.text)}<div class="meta num">${m.kcal} kcal · P ${m.protein} · C ${m.carbs} · G ${m.fat}</div></span>${favMeals().some(f => f.text === m.text) ? '' : `<button class="x" data-act="favmeal" data-id="${m.id}" aria-label="Guardar como habitual" title="Guardar como habitual">☆</button>`}<button class="x" data-act="delmeal" data-id="${m.id}" aria-label="Borrar comida">×</button></li>`).join('')}</ul></div>` : ''; }).join('') || '<p class="muted">Semana nueva: aún no hay comidas.</p>'}</div>
 
       <div class="card full"><h2>Entrenos de la semana</h2>
         <div class="toolbar" style="margin:0 0 6px"><span class="meta grow">Llegan solos del reloj y de Hevy (vía Health Connect)${STRAVA_CLIENT_ID ? ' y de Strava' : ''}. Pulsa ✎ para corregir distancia o tiempo.</span>
@@ -628,7 +639,8 @@ const VIEWS = {
     const past = [1, 2, 3].map(i => { const d = new Date(y, mo - i, 1); return catOut(d.getFullYear(), d.getMonth()); });
     const avg3 = c => Math.round(past.reduce((a, p) => a + (p[c] ?? 0), 0) / 3);
     const maxCat = byCat[0]?.[1] ?? 1;
-    const tx = [...m.tx].sort((a, b) => b.day.localeCompare(a.day));
+    // mes en curso: solo la última semana; meses anteriores: el mes entero
+    const weekAgo = ymd(addDays(now, -6)), tx = [...m.tx].filter(t => finOffset || t.day >= weekAgo).sort((a, b) => b.day.localeCompare(a.day));
     const shop = [...S.shopping].sort((a, b) => a.done - b.done || (a.created_at ?? '').localeCompare(b.created_at ?? ''));
     const wishes = [...S.wishes].sort((a, b) => a.done - b.done || (b.created_at ?? '').localeCompare(a.created_at ?? ''));
     const pendingW = wishes.filter(w => !w.done).reduce((a, w) => a + (+w.price || 0), 0);
@@ -657,18 +669,20 @@ const VIEWS = {
           <label class="vh" for="xa">Importe</label><input id="xa" name="amount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="€" required style="flex:1 1 90px">
           <label class="vh" for="xs">Tipo</label><select id="xs" name="sign" style="flex:1 1 100px"><option value="-1">Gasto</option><option value="1">Ingreso</option></select>
           <label class="vh" for="xk">Categoría</label><select id="xk" name="category" style="flex:1 1 140px">${FIN_CATS.map(c => `<option>${c}</option>`).join('')}</select><button class="btn">Añadir</button></form>
+        <details class="txlist"><summary>${finOffset ? 'Movimientos del mes' : 'Últimos 7 días'} <span class="meta num">· ${tx.length}</span></summary>
         <ul class="list" style="margin-top:12px">${tx.map(t => `<li><span class="meta num" style="width:44px">${t.day.slice(8)}/${t.day.slice(5, 7)}</span>
           <span class="grow">${esc(t.description)}</span>
           <label class="vh" for="tc_${t.id}">Categoría</label><select id="tc_${t.id}" class="mini" data-change="txcat" data-id="${t.id}">${FIN_CATS.map(c => `<option ${c === t.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
           <b class="num amt">${t.amount > 0 ? '+' : '−'}${eur(Math.abs(t.amount), 2)}</b>
-          ${t.source === 'bank' ? '' : `<button class="x" data-act="deltx" data-id="${t.id}" aria-label="Borrar movimiento">×</button>`}</li>`).join('') || '<li class="muted">Sin movimientos este mes.</li>'}</ul></div>
+          ${t.source === 'bank' ? '' : `<button class="x" data-act="deltx" data-id="${t.id}" aria-label="Borrar movimiento">×</button>`}</li>`).join('') || `<li class="muted">${finOffset ? 'Sin movimientos este mes.' : 'Sin movimientos esta semana.'}</li>`}</ul></details></div>
 
       ${debtsCard()}
+      <div class="full grid halves">
       <div class="card"><h2>Lista de la compra</h2>
         <form class="row" data-form="shop"><label class="vh" for="sh">Añadir</label><input id="sh" name="text" placeholder="Añadir producto…" required autocomplete="off"><button class="btn">+</button></form>
         <ul class="list" style="margin-top:10px">${shop.map(s => `<li class="${s.done ? 'done' : ''}"><button class="check ${s.done ? 'on' : ''}" data-act="shopt" data-id="${s.id}" aria-label="${esc(s.text)}">${s.done ? '✓' : ''}</button><span class="sicon">${ico(pick(SHOP_ICONS, s.text, 'bag'))}</span><span class="grow">${esc(s.text)}</span><button class="x" data-act="delshop" data-id="${s.id}" aria-label="Quitar">×</button></li>`).join('') || '<li class="muted">Lista vacía.</li>'}</ul>
         ${shop.some(s => s.done) ? '<button class="btn small" data-act="clearshop" style="margin-top:10px">Quitar comprados</button>' : ''}</div>
-      <div class="card span2"><h2>Lista de deseos</h2>
+      <div class="card"><h2>Lista de deseos</h2>
         <form class="row" data-form="wish"><label class="vh" for="wt2">Deseo</label><input id="wt2" name="title" placeholder="¿Qué quieres?" required autocomplete="off" style="flex:3 1 160px">
           <label class="vh" for="wp">Precio</label><input id="wp" name="price" type="number" step="0.01" min="0" inputmode="decimal" placeholder="€" style="flex:1 1 80px">
           <label class="vh" for="wu">Enlace</label><input id="wu" name="url" type="url" placeholder="https://…" style="flex:2 1 140px"><button class="btn">+</button></form>
@@ -676,6 +690,7 @@ const VIEWS = {
           <span class="grow">${/^https?:\/\//.test(w.url ?? '') ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.title)} ↗</a>` : esc(w.title)}</span>
           <b class="num">${w.price ? eur(w.price) : ''}</b><button class="x" data-act="delwish" data-id="${w.id}" aria-label="Quitar">×</button></li>`).join('') || '<li class="muted">Aún no hay deseos.</li>'}</ul>
         ${pendingW ? `<div class="sub"><span>Total pendiente <b class="num">${eur(pendingW)}</b></span></div>` : ''}</div>
+      </div>
       </section>`;
   },
 
@@ -774,6 +789,9 @@ const ACTS = {
   delstep: id => del('goal_steps', id),
   goaldone: id => toggle('goals', id),
   delmeal: id => del('meals', id),
+  favmeal: id => { const { text, kcal, protein, carbs, fat } = S.meals.find(m => m.id === id); saveFavs([...favMeals(), { text, kcal, protein, carbs, fat }]); toast('Guardada en habituales'); },
+  addfav: (_, el) => put('meals', { ...favMeals()[el.dataset.i], id: uid(), day: today() }),
+  delfav: (_, el) => saveFavs(favMeals().filter((_, i) => i !== +el.dataset.i)),
   delworkout: id => confirm('¿Borrar este entreno?') && del('workouts', id),
   editw: id => { editW = id || null; render(); if (editW) $('#ewm')?.focus(); },
   cal: (_, el) => { calOffset = +el.dataset.d === 0 ? 0 : calOffset + +el.dataset.d; render(); },
@@ -855,6 +873,7 @@ const FORMS = {
   task: f => {
     const due = f.due ? new Date(f.due) : null, r = remindAt(due, f.remind);
     if (r && r < new Date()) toast('Ojo: la hora del aviso ya ha pasado, no se enviará.');
+    if (due) toast('Añadido a la Agenda (las cosas con fecha están allí).');
     return put('tasks', { id: uid(), title: f.title, due_at: due?.toISOString() ?? null, end_at: due ? new Date(+due + 3600e3).toISOString() : null, remind_at: r?.toISOString() ?? null, reminded: false, done: false });
   },
   event: f => {
@@ -948,6 +967,38 @@ document.addEventListener('click', e => {
   if (el && ACTS[el.dataset.act]) return ACTS[el.dataset.act](el.dataset.id, el, e);
   const card = e.target.closest('[data-href]');
   if (card && !e.target.closest('button, a, input, select, textarea')) location.hash = card.dataset.href;
+});
+// Agenda (semana): arrastrar un evento con el ratón cambia su hora y su día; desde el borde inferior, su duración. Snap de 15 min.
+// shortcut: solo con ratón; en el móvil se edita tocando el evento, para no chocar con el desplazamiento.
+document.addEventListener('pointerdown', e => {
+  const btn = e.target.closest('.tev[data-act="editev"]'), t = btn && S.tasks.find(x => x.id === btn.dataset.id);
+  if (!t || e.button || e.pointerType !== 'mouse') return;
+  const box = btn.closest('.evpos'), r0 = btn.getBoundingClientRect(), resize = e.clientY > r0.bottom - 7;
+  const top0 = box.offsetTop, h0 = box.offsetHeight, day0 = box.parentElement.dataset.day;
+  let dMin = 0, day = day0, moved = false;
+  const move = ev => {
+    dMin = Math.round((ev.clientY - e.clientY) / HOUR_H * 4) * 15;
+    moved ||= Math.abs(ev.clientY - e.clientY) > 4 || Math.abs(ev.clientX - e.clientX) > 4;
+    if (!moved) return;
+    box.classList.add('dragging');
+    if (resize) { box.style.height = Math.max(HOUR_H / 4, h0 + (dMin / 60) * HOUR_H) + 'px'; return; }
+    box.style.top = top0 + (dMin / 60) * HOUR_H + 'px';
+    const col = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.daycol');
+    if (col && col.dataset.day !== day) { day = col.dataset.day; col.append(box); }
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    if (!moved) return;
+    // no abrir el editor al soltar; si el navegador no manda ese clic, el filtro se quita solo para no comerse el siguiente
+    const eat = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => removeEventListener('click', eat, { capture: true }), 0);
+    const due = new Date(t.due_at), end = t.end_at ? new Date(t.end_at) : new Date(due.getTime() + 3600e3);
+    if (resize) return put('tasks', { ...t, end_at: new Date(Math.max(due.getTime() + 15 * 6e4, end.getTime() + dMin * 6e4)).toISOString() });
+    const shift = Math.round((new Date(day + 'T12:00') - new Date(day0 + 'T12:00')) / 864e5) * 864e5 + dMin * 6e4;
+    const by = iso => iso && new Date(new Date(iso).getTime() + shift).toISOString();
+    put('tasks', { ...t, due_at: by(t.due_at), end_at: by(t.end_at), remind_at: by(t.remind_at), reminded: t.remind_at ? false : t.reminded });
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
 });
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cell[data-act]')) { e.preventDefault(); e.target.click(); }
