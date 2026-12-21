@@ -90,6 +90,7 @@ npx supabase secrets set --project-ref TU_PROYECTO OWNER_USER_ID=... INGEST_KEY=
 
 1. **Mi Fitness** (Android): **Perfil → Añadir cuentas de terceros → Health Connect**, y permite todo (pasos, sueño, frecuencia cardiaca, ejercicio).
    **Hevy**: **Perfil → ⚙ → Integraciones → Health Connect**, y permite escribir entrenamientos.
+   **Carreras y paseos del reloj**: Mi Fitness no los pasa a Health Connect. Truco gratis: en **Mi Fitness → Perfil → Añadir cuentas de terceros → Strava** (cuenta gratuita), y en la app de **Strava → Tú → ⚙ → Gestionar apps y dispositivos → Health Connect**, permite todo. Strava los manda a Health Connect con tiempo y distancia (solo actividades con GPS).
 2. Instala **HC Webhook**: gratis desde GitHub (https://github.com/mcnaveen/health-connect-webhook/releases, archivo `app-foss-release.apk`; en Google Play es de pago) y dale permiso de lectura de *Pasos, Sueño, Frecuencia cardiaca en reposo y Ejercicio*.
 3. Añade un webhook:
    - En la pestaña **Webhooks**, pega en **New Webhook URL**: `https://TU_PROYECTO.supabase.co/functions/v1/health-ingest?key=TU_INGEST_KEY` y pulsa **Add Webhook**.
