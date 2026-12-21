@@ -403,3 +403,4 @@ body.loggedout nav, body.loggedout a.gear { display: none; }
 .favs .chip:hover { border-color: var(--neon); }
 .txlist { margin-top: 12px; }
 .txlist > summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
+@media (min-width: 901px) { .grid.q4 { grid-template-columns: repeat(4, 1fr); } }

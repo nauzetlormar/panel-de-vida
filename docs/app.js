@@ -609,10 +609,10 @@ const VIEWS = {
           <div class="meta num">${durTxt(w.duration_min)}${w.distance_km ? ' · ' + w.distance_km + ' km' : ''}${w.distance_km && w.duration_min && w.kind === 'run' ? ' · ' + fmtTime((w.duration_min * 60) / w.distance_km) + '/km' : ''} · ${w.edited ? '✎ editado' : w.source === 'manual' ? 'manual' : esc(w.source.replace('watch', 'reloj'))}</div></span>
           <button class="x" data-act="editw" data-id="${w.id}" aria-label="Editar entreno" style="font-size:15px">✎</button>
           <button class="x" data-act="delworkout" data-id="${w.id}" aria-label="Borrar entreno">×</button></li>`;
-    return `<section class="grid">
+    return `<section class="grid q4">
       <div class="card"><h2>Sueño · 7 días</h2>${bars(last7, d => health(d).sleep_min, fmtMin)}<div class="sub"><span>Media <b class="num">${fmtMin(Math.round(avg(last7.map(d => health(d).sleep_min))) || null)}</b></span></div></div>
       <div class="card"><h2>Pasos · 7 días</h2>${bars(last7, d => health(d).steps, v => v.toLocaleString('es'))}<div class="sub"><span>Media <b class="num">${Math.round(avg(last7.map(d => health(d).steps)) || 0).toLocaleString('es')}</b></span></div></div>
-      <div class="card"><h2>Esta semana</h2><div class="stat num">${wWork.length}<small>entrenos</small></div>
+      <div class="card span2"><h2>Esta semana</h2><div class="stat num">${wWork.length}<small>entrenos</small></div>
         <div class="sub"><span>Carrera <b class="num">${km.toFixed(1)} km</b></span><span>Gym <b class="num">${wWork.filter(w => w.kind === 'gym').length}</b></span><span>Reposo <b class="num">${health(t).resting_hr ?? '–'}</b> ppm</span></div></div>
 
       <div class="card full"><h2>Comidas de la semana</h2>
