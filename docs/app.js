@@ -11,6 +11,8 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const MONTHS_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const WD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const HOUR_H = 48; // px por hora en el calendario
+const durTxt = m => m == null ? '?' : m % 1 ? fmtTime(Math.round(m * 60)) : m + ' min';
+const durIn = v => { const sec = parseTime(v); return sec ? sec / 60 : null; };
 const holiday = k => holidays(+k.slice(0, 4))[k];
 const C_IN = '#1bb86d', C_OUT = '#9d74ee'; // validados (daltonismo y contraste) sobre el fondo oscuro
 const BELL = '<svg class="bell" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
@@ -495,7 +497,7 @@ const VIEWS = {
           }),
           ...S.workouts.filter(w => w.day === k && w.start_at).map(w => {
             const s = mins(w.start_at);
-            return { id: w.id, s, e: Math.min(1440, s + Math.max(20, w.duration_min ?? 30)), html: `<div class="tev w" data-act="gosalud" style="--c:${catColor('c_deporte')}" title="${esc(w.title)}"><b>${wIcon(w.kind)} ${esc(w.title || w.kind)}</b><span class="num">${w.duration_min ?? '?'} min${w.distance_km ? ' · ' + w.distance_km + ' km' : ''}</span></div>` };
+            return { id: w.id, s, e: Math.min(1440, s + Math.max(20, w.duration_min ?? 30)), html: `<div class="tev w" data-act="gosalud" style="--c:${catColor('c_deporte')}" title="${esc(w.title)}"><b>${wIcon(w.kind)} ${esc(w.title || w.kind)}</b><span class="num">${durTxt(w.duration_min)}${w.distance_km ? ' · ' + w.distance_km + ' km' : ''}</span></div>` };
           }),
         ];
         const lay = layoutDay(evs);
@@ -600,11 +602,11 @@ const VIEWS = {
     const wItem = w => editW === w.id
       ? `<li><form class="row" data-form="editworkout" data-id="${w.id}" style="margin:0;width:100%">
           <label class="vh" for="ewt">Nombre</label><input id="ewt" name="title" value="${esc(w.title)}" style="flex:2 1 140px">
-          <label class="vh" for="ewm">Minutos</label><input id="ewm" name="min" type="number" min="0" inputmode="numeric" value="${w.duration_min ?? ''}" placeholder="min" style="flex:1 1 70px">
+          <label class="vh" for="ewm">Tiempo (min o mm:ss)</label><input id="ewm" name="min" inputmode="decimal" pattern="[0-9:]*" value="${w.duration_min == null ? '' : w.duration_min % 1 ? fmtTime(Math.round(w.duration_min * 60)) : w.duration_min}" placeholder="mm:ss" style="flex:1 1 70px">
           <label class="vh" for="ewk">Kilómetros</label><input id="ewk" name="km" type="number" min="0" step="0.01" inputmode="decimal" value="${w.distance_km ?? ''}" placeholder="km" style="flex:1 1 70px">
           <button class="btn primary">Guardar</button><button class="btn" type="button" data-act="editw" data-id="">Cancelar</button></form></li>`
       : `<li><span class="sicon">${wIcon(w.kind)}</span><span class="grow">${esc(w.title || w.kind)}
-          <div class="meta num">${w.duration_min ?? '?'} min${w.distance_km ? ' · ' + w.distance_km + ' km' : ''}${w.distance_km && w.duration_min && w.kind === 'run' ? ' · ' + fmtTime((w.duration_min * 60) / w.distance_km) + '/km' : ''} · ${w.edited ? '✎ editado' : w.source === 'manual' ? 'manual' : esc(w.source.replace('watch', 'reloj'))}</div></span>
+          <div class="meta num">${durTxt(w.duration_min)}${w.distance_km ? ' · ' + w.distance_km + ' km' : ''}${w.distance_km && w.duration_min && w.kind === 'run' ? ' · ' + fmtTime((w.duration_min * 60) / w.distance_km) + '/km' : ''} · ${w.edited ? '✎ editado' : w.source === 'manual' ? 'manual' : esc(w.source.replace('watch', 'reloj'))}</div></span>
           <button class="x" data-act="editw" data-id="${w.id}" aria-label="Editar entreno" style="font-size:15px">✎</button>
           <button class="x" data-act="delworkout" data-id="${w.id}" aria-label="Borrar entreno">×</button></li>`;
     return `<section class="grid">
@@ -627,7 +629,7 @@ const VIEWS = {
         <form class="row" data-form="workout" style="margin-top:14px"><label class="vh" for="wk">Tipo</label><select id="wk" name="kind" style="flex:1 1 110px"><option value="gym">Gym</option><option value="run">Carrera</option><option value="otro">Otro</option></select>
           <label class="vh" for="wday">Día</label><select id="wday" name="day" style="flex:1 1 110px">${week.map(k => `<option value="${k}">${dayLabel(k)}</option>`).join('')}</select>
           <label class="vh" for="wt">Nombre</label><input id="wt" name="title" placeholder="Pierna, rodaje…" autocomplete="off" style="flex:2 1 140px">
-          <label class="vh" for="wm">Minutos</label><input id="wm" name="min" type="number" min="1" inputmode="numeric" placeholder="min" style="flex:1 1 70px">
+          <label class="vh" for="wm">Tiempo (min o mm:ss)</label><input id="wm" name="min" inputmode="decimal" pattern="[0-9:]*" placeholder="mm:ss" style="flex:1 1 70px">
           <label class="vh" for="wd">Kilómetros</label><input id="wd" name="km" type="number" min="0" step="0.01" inputmode="decimal" placeholder="km" style="flex:1 1 70px"><button class="btn">Añadir</button></form></div>
     </section>`;
   },
@@ -899,10 +901,10 @@ const FORMS = {
     if (value == null || Number.isNaN(value)) return toast(g.unit === 'tiempo' ? 'Escribe el tiempo como mm:ss, por ejemplo 54:30' : 'Escribe un número');
     return put('goal_entries', { id: uid(), goal_id: g.id, day: f.day || today(), value });
   },
-  workout: f => put('workouts', { id: uid(), day: f.day, kind: f.kind, title: f.title || null, duration_min: +f.min || null, distance_km: num(f.km) || null, source: 'manual' }),
+  workout: f => put('workouts', { id: uid(), day: f.day, kind: f.kind, title: f.title || null, duration_min: durIn(f.min), distance_km: num(f.km) || null, source: 'manual' }),
   editworkout: (f, form) => {
     const w = S.workouts.find(x => x.id === form.dataset.id); editW = null;
-    return put('workouts', { ...w, title: f.title || null, duration_min: +f.min || null, distance_km: num(f.km) || null, edited: true });
+    return put('workouts', { ...w, title: f.title || null, duration_min: durIn(f.min), distance_km: num(f.km) || null, edited: true });
   },
   tx: f => {
     const a = num(f.amount);

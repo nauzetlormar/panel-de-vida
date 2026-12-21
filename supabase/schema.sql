@@ -25,7 +25,7 @@ create table if not exists health_daily (id text primary key, user_id uuid not n
   day date not null, steps int, sleep_min int, deep_min int, rem_min int, resting_hr int,
   step_parts jsonb default '{}', sleep_parts jsonb default '{}');
 create table if not exists workouts     (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
-  day date not null, kind text not null, title text, duration_min int, distance_km numeric, notes text, source text default 'manual',
+  day date not null, kind text not null, title text, duration_min numeric, distance_km numeric, notes text, source text default 'manual',
   start_at timestamptz, edited boolean default false); -- edited: lo cambiaste a mano, la sincronización ya no lo pisa
 create table if not exists meals        (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
   day date not null, text text not null, kcal int, protein int, carbs int, fat int);

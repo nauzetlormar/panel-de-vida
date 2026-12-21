@@ -51,7 +51,7 @@ export function aggregate(p: Rec, tz: string) {
     day: dayIn(e.start_time, tz),
     kind: kindOf(e.type),
     title: e.title || (e.type != null ? exName(e.type).replace(/_/g, ' ').toLowerCase() : 'entreno'),
-    duration_min: Math.round((e.duration_seconds ?? 0) / 60),
+    duration_min: Math.round(e.duration_seconds ?? 0) / 60, // con segundos
     distance_km: e.distance_meters ? Math.round(e.distance_meters / 100) / 10 : null,
     source: 'watch',
   }));

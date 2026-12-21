@@ -42,7 +42,7 @@ async function sync() {
     days.add(day);
     await saveWorkout(sb, OWNER, {
       id: 'strava_' + a.id, start_at: a.start_date, day, kind: kindOf(a.sport_type ?? a.type), title: a.name,
-      duration_min: Math.round(a.moving_time / 60), distance_km: a.distance ? Math.round(a.distance / 100) / 10 : null, source: 'strava',
+      duration_min: a.moving_time / 60, distance_km: a.distance ? Math.round(a.distance / 100) / 10 : null, source: 'strava',
     });
   }
   for (const d of days) await autoHabits(sb, OWNER, d);
