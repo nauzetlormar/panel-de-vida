@@ -88,3 +88,6 @@ export function holidays(y) {
     '11-01': 'Todos los Santos', '12-06': 'Constitución', '12-08': 'Inmaculada', '12-25': 'Navidad' };
   return { ...Object.fromEntries(Object.entries(fixed).map(([md, n]) => [`${y}-${md}`, n])), [ymd(addDays(easter, -2))]: 'Viernes Santo' };
 }
+
+// Producto comprado hace más de una hora
+export const shopExpired = (x, now = Date.now()) => !!(x.done && x.done_at) && now - new Date(x.done_at) > 36e5;

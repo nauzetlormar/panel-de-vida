@@ -35,7 +35,7 @@ create table if not exists summaries    (id text primary key, user_id uuid not n
 create table if not exists fin_tx       (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
   day date not null, amount numeric not null, description text, category text, source text default 'manual');
 create table if not exists shopping     (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
-  text text not null, done boolean default false, created_at timestamptz default now());
+  text text not null, done boolean default false, done_at timestamptz, created_at timestamptz default now());
 create table if not exists wishes       (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
   title text not null, price numeric, url text, done boolean default false, created_at timestamptz default now());
 create table if not exists debts        (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,

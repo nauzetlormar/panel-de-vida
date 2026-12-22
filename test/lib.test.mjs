@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays } from '../docs/lib.js';
+import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired } from '../docs/lib.js';
 import { categorize, txFromEB } from '../supabase/functions/_shared/finance.ts';
 import { mergeWorkout, ruleMet } from '../supabase/functions/_shared/workouts.ts';
 import { aggregate, sleepTotals } from '../supabase/functions/health-ingest/aggregate.ts';
@@ -146,4 +146,12 @@ test('festivos nacionales: Viernes Santo cambia cada año', () => {
   assert.equal(holidays(2027)['2027-03-26'], 'Viernes Santo');
   assert.equal(holidays(2027)['2027-12-25'], 'Navidad');
   assert.equal(Object.keys(holidays(2027)).length, 10);
+});
+
+test('compra: lo comprado caduca a la hora; lo pendiente, nunca', () => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  assert.equal(shopExpired({ done: true, done_at: '2026-12-22T17:59:00Z' }, now), true);
+  assert.equal(shopExpired({ done: true, done_at: '2026-12-22T18:01:00Z' }, now), false);
+  assert.equal(shopExpired({ done: false, done_at: null }, now), false);
+  assert.equal(shopExpired({ done: true }, now), false); // sin hora no se borra
 });

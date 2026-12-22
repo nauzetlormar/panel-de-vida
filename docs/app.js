@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY, STRAVA_CLIENT_ID, TMDB_API_KEY } from './config.js';
-import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays } from './lib.js';
+import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired } from './lib.js';
 
 const TABLES = ['habits', 'habit_logs', 'tasks', 'cal_categories', 'notes', 'goals', 'goal_entries', 'goal_steps', 'health_daily', 'workouts', 'meals', 'summaries', 'fin_tx', 'shopping', 'wishes', 'debts', 'settings', 'books', 'shows'];
 const THEMES = [['Verde neón', '#3dff9a'], ['Menta', '#3dffd8'], ['Cian', '#3dd8ff'], ['Azul', '#5b8cff'], ['Violeta', '#b07cff'],
@@ -169,7 +169,7 @@ function demoSeed() {
   d.workouts.push({ id: uid(), day: ymd(addDays(now, -1)), start_at: at(-1, 19), kind: 'run', title: 'Rodaje por la costa', duration_min: 35, distance_km: 6.1, source: 'strava+watch' },
     { id: uid(), day: ymd(addDays(now, -2)), start_at: at(-2, 18), kind: 'gym', title: 'Pierna (Hevy)', duration_min: 55, source: 'watch' });
   d.meals.push({ id: uid(), day: ymd(now), text: 'Avena con plátano y yogur', kcal: 420, protein: 18, carbs: 68, fat: 9 });
-  d.shopping.push({ id: uid(), text: 'Leche', done: false }, { id: uid(), text: 'Huevos', done: true });
+  d.shopping.push({ id: uid(), text: 'Leche', done: false }, { id: uid(), text: 'Huevos', done: true, done_at: now.toISOString() });
   d.wishes.push({ id: uid(), title: 'Zapatillas de running', price: 140, url: '', done: false }, { id: uid(), title: 'Kindle', price: 110, url: '', done: false });
   return d;
 }
@@ -177,6 +177,14 @@ function demoSeed() {
 async function loadAll() {
   const rows = await Promise.all(TABLES.map(t => db.load(t)));
   TABLES.forEach((t, i) => { S[t] = rows[i]; });
+}
+
+// Lista de la compra: lo comprado se borra solo al cabo de una hora. Si falla (sin conexión), lo reintenta al minuto siguiente.
+async function purgeShop() {
+  const old = S.shopping.filter(x => shopExpired(x));
+  if (!old.length) return;
+  try { for (const x of old) { await db.del('shopping', x.id); S.shopping = S.shopping.filter(i => i.id !== x.id); } } catch { /* se reintenta */ }
+  softRender();
 }
 
 async function put(t, row) {
@@ -595,9 +603,8 @@ const VIEWS = {
   salud() {
     const now = new Date(), t = today(), last7 = [...Array(7)].map((_, i) => ymd(addDays(now, i - 6)));
     const week = thisWeek().reverse(); // de hoy hacia el lunes; el lunes empieza en blanco
-    const wMeals = S.meals.filter(m => week.includes(m.day)), wWork = S.workouts.filter(w => week.includes(w.day));
+    const todayMeals = S.meals.filter(m => m.day === t), wWork = S.workouts.filter(w => week.includes(w.day));
     const tot = (ms, k) => ms.reduce((a, m) => a + (m[k] ?? 0), 0);
-    const todayMeals = wMeals.filter(m => m.day === t);
     const km = wWork.filter(w => w.kind === 'run').reduce((a, w) => a + (+w.distance_km || 0), 0);
     const wItem = w => editW === w.id
       ? `<li><form class="row" data-form="editworkout" data-id="${w.id}" style="margin:0;width:100%">
@@ -615,12 +622,11 @@ const VIEWS = {
       <div class="card span2"><h2>Esta semana</h2><div class="stat num">${wWork.length}<small>entrenos</small></div>
         <div class="sub"><span>Carrera <b class="num">${km.toFixed(1)} km</b></span><span>Gym <b class="num">${wWork.filter(w => w.kind === 'gym').length}</b></span><span>Reposo <b class="num">${health(t).resting_hr ?? '–'}</b> ppm</span></div></div>
 
-      <div class="card full"><h2>Comidas de la semana</h2>
+      <div class="card full"><h2>Comidas de hoy</h2>
         <div class="macros"><div><b class="num">${tot(todayMeals, 'kcal')}</b><span>kcal hoy</span></div><div><b class="num">${tot(todayMeals, 'protein')}g</b><span>proteína</span></div><div><b class="num">${tot(todayMeals, 'carbs')}g</b><span>carbos</span></div><div><b class="num">${tot(todayMeals, 'fat')}g</b><span>grasa</span></div></div>
         <form class="row" data-form="meal"><label class="vh" for="mt">Qué has comido</label><input id="mt" name="text" placeholder="Ej: 150 g de pollo con arroz y ensalada" required autocomplete="off" style="flex:3 1 220px"><button class="btn primary">Calcular con IA</button></form>
         ${favMeals().length ? `<div class="favs"><span class="meta">Habituales:</span>${favMeals().map((m, i) => `<span class="chip"><button data-act="addfav" data-i="${i}" title="${m.kcal} kcal · P ${m.protein} · C ${m.carbs} · G ${m.fat}">＋ ${esc(m.text)}</button><button class="x" data-act="delfav" data-i="${i}" aria-label="Quitar ${esc(m.text)} de habituales">×</button></span>`).join('')}</div>` : ''}
-        ${week.map(k => { const ms = wMeals.filter(m => m.day === k); return ms.length ? `<div class="dayblock"><div class="dh2"><b>${dayLabel(k)}</b><span class="meta num">${tot(ms, 'kcal')} kcal · P ${tot(ms, 'protein')} · C ${tot(ms, 'carbs')} · G ${tot(ms, 'fat')}</span></div>
-          <ul class="list">${ms.map(m => `<li><span class="grow">${esc(m.text)}<div class="meta num">${m.kcal} kcal · P ${m.protein} · C ${m.carbs} · G ${m.fat}</div></span>${favMeals().some(f => f.text === m.text) ? '' : `<button class="x" data-act="favmeal" data-id="${m.id}" aria-label="Guardar como habitual" title="Guardar como habitual">☆</button>`}<button class="x" data-act="delmeal" data-id="${m.id}" aria-label="Borrar comida">×</button></li>`).join('')}</ul></div>` : ''; }).join('') || '<p class="muted">Semana nueva: aún no hay comidas.</p>'}</div>
+        <ul class="list" style="margin-top:12px">${todayMeals.map(m => `<li><span class="grow">${esc(m.text)}<div class="meta num">${m.kcal} kcal · P ${m.protein} · C ${m.carbs} · G ${m.fat}</div></span>${favMeals().some(f => f.text === m.text) ? '' : `<button class="x" data-act="favmeal" data-id="${m.id}" aria-label="Guardar como habitual" title="Guardar como habitual">☆</button>`}<button class="x" data-act="delmeal" data-id="${m.id}" aria-label="Borrar comida">×</button></li>`).join('') || '<li class="muted">Aún no hay comidas hoy.</li>'}</ul></div>
 
       <div class="card full"><h2>Entrenos de la semana</h2>
         <div class="toolbar" style="margin:0 0 6px"><span class="meta grow">Llegan solos del reloj y de Hevy (vía Health Connect)${STRAVA_CLIENT_ID ? ' y de Strava' : ''}. Pulsa ✎ para corregir distancia o tiempo.</span>
@@ -818,7 +824,7 @@ const ACTS = {
   gosalud: () => { location.hash = '#salud'; },
   fin: (_, el) => { finOffset += +el.dataset.d; render(); },
   deltx: id => confirm('¿Borrar este movimiento?') && del('fin_tx', id),
-  shopt: id => toggle('shopping', id),
+  shopt: id => { const x = S.shopping.find(i => i.id === id); put('shopping', { ...x, done: !x.done, done_at: x.done ? null : new Date().toISOString() }); },
   delshop: id => del('shopping', id),
   clearshop: () => S.shopping.filter(s => s.done).forEach(s => del('shopping', s.id)),
   wisht: id => toggle('wishes', id),
@@ -1016,7 +1022,7 @@ addEventListener('hashchange', () => { view = location.hash.slice(1) || 'hoy'; e
 let lastNarrow = innerWidth < 900;
 addEventListener('resize', () => { const n = innerWidth < 900; if (n !== lastNarrow && view === 'semana') { lastNarrow = n; calOffset = 0; render(); } lastNarrow = n; });
 // El móvil corta la conexión en segundo plano: al volver, recarga todo para estar al día.
-document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && db && !db.demo && await db.session()) { await loadAll(); await refreshBank(); softRender(); } });
+document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && db && !db.demo && await db.session()) { await loadAll(); await refreshBank(); softRender(); purgeShop(); } });
 
 /* ---------- Notificaciones ---------- */
 
@@ -1075,6 +1081,7 @@ async function boot() {
   await refreshBank();
   db.live(onLive);
   render();
+  purgeShop(); setInterval(purgeShop, 6e4);
 }
 
 (async () => {
