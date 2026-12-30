@@ -56,7 +56,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => crypto.randomUUID();
 const today = () => ymd(new Date());
 let db, view = location.hash.slice(1) || 'hoy', pendingRender = false, lastView = null;
-let calMode = 'week', calOffset = 0, editW = null, stravaOn = false, bank = null, finOffset = 0;
+let calMode = 'week', calOffset = 0, editW = null, editG = null, stravaOn = false, bank = null, finOffset = 0;
 
 /* ---------- Almacenamiento ---------- */
 
@@ -569,8 +569,13 @@ const VIEWS = {
       const es = [...autoEntries(g, S.workouts, S.fin_tx, year), ...S.goal_entries.filter(e => e.goal_id === g.id && (!g.auto || e.day.startsWith(year)))].sort((a, b) => b.day.localeCompare(a.day));
       const st = S.goal_steps.filter(s => s.goal_id === g.id).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
       const p = goalProgress(g, es, st);
+      const metric = g.kind !== 'hitos';
       const head = `<div style="display:flex;align-items:start;gap:8px"><span class="auto" style="margin:3px 0 0">${esc(g.area)}</span>
-          <h3 class="grow" style="font-size:16px">${esc(g.title)}</h3><button class="x" data-act="delgoal" data-id="${g.id}" aria-label="Borrar objetivo">×</button></div>
+          <h3 class="grow" style="font-size:16px">${esc(g.title)}</h3>${metric ? `<button class="x" data-act="editg" data-id="${g.id}" aria-label="Editar objetivo" aria-expanded="${editG === g.id}" style="font-size:15px">✎</button>` : ''}<button class="x" data-act="delgoal" data-id="${g.id}" aria-label="Borrar objetivo">×</button></div>
+        ${metric && editG === g.id ? `<form class="stack" data-form="editgoal" data-goal="${g.id}" style="margin-top:10px">
+          <label for="gn_${g.id}">Nombre</label><input id="gn_${g.id}" name="title" value="${esc(g.title)}" required autocomplete="off">
+          <label for="gm_${g.id}">Meta (${g.unit === 'tiempo' ? 'mm:ss' : g.unit})</label><input id="gm_${g.id}" name="target" value="${g.unit === 'tiempo' ? fmtTime(g.target) : String(g.target).replace('.', ',')}" inputmode="${g.unit === 'tiempo' ? 'text' : 'decimal'}" required autocomplete="off">
+          <div style="display:flex;gap:8px"><button class="btn primary">Guardar</button><button class="btn" type="button" data-act="editg" data-id="">Cancelar</button></div></form>` : ''}
         <div class="stat num" style="margin-top:10px">${p}%${p === 100 ? ' <small>¡conseguido!</small>' : ''}</div>
         <div class="meter" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso"><span style="width:${p}%"></span></div>`;
       if (g.kind === 'hitos') return `<div class="card ${p === 100 ? 'glow' : ''}">${head}
@@ -801,6 +806,7 @@ const ACTS = {
   delnote: id => confirm('¿Borrar esta nota?') && del('notes', id),
   delgoal: id => confirm('¿Borrar este objetivo y su historial?') && (S.goal_entries = S.goal_entries.filter(e => e.goal_id !== id), S.goal_steps = S.goal_steps.filter(e => e.goal_id !== id), del('goals', id)),
   autorun: id => { const g = S.goals.find(x => x.id === id); put('goals', { ...g, auto: g.auto ? null : 'run' }); },
+  editg: id => { editG = editG === id ? null : id || null; render(); },
   delentry: id => del('goal_entries', id),
   step: id => toggle('goal_steps', id),
   delstep: id => del('goal_steps', id),
@@ -885,6 +891,13 @@ const ACTS = {
   },
 };
 
+// Meta escrita por el usuario → número (segundos si es tiempo). Si no vale, avisa y devuelve null.
+const goalTarget = (unit, v) => {
+  const n = unit === 'tiempo' ? parseTime(v) : num(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(v.trim()) ? v.replaceAll('.', '') : v); // "2.400" = dos mil cuatrocientos
+  if (n > 0) return n;
+  toast(unit === 'tiempo' ? 'Escribe la meta como mm:ss, por ejemplo 55:00' : 'La meta debe ser un número mayor que 0'); return null;
+};
+
 const FORMS = {
   habit: f => put('habits', { id: uid(), name: f.name, sort: S.habits.length + 1, active: true, auto_rule: null }),
   task: f => {
@@ -906,11 +919,14 @@ const FORMS = {
   note: f => put('notes', { id: uid(), title: f.title, body: f.body, updated_at: new Date().toISOString() }),
   goal: f => {
     if (f.kind === 'hitos') return put('goals', { id: uid(), area: f.area, title: f.title, kind: 'hitos', done: false, direction: null, target: null, unit: null });
-    const target = f.unit === 'tiempo' ? parseTime(f.target) : num(f.target);
-    if (!target) return toast(f.unit === 'tiempo' ? 'Escribe la meta como mm:ss, por ejemplo 55:00' : 'La meta debe ser un número');
+    const target = goalTarget(f.unit, f.target); if (!target) return;
     return put('goals', { id: uid(), area: f.area, title: f.title, kind: 'metric', direction: f.direction, target, unit: f.unit, done: false });
   },
   step: (f, form) => put('goal_steps', { id: uid(), goal_id: form.dataset.goal, title: f.title, done: false, sort: S.goal_steps.filter(s => s.goal_id === form.dataset.goal).length + 1 }),
+  editgoal: (f, form) => {
+    const g = S.goals.find(x => x.id === form.dataset.goal), target = goalTarget(g.unit, f.target); if (!target) return;
+    editG = null; return put('goals', { ...g, title: f.title.trim() || g.title, target });
+  },
   autotx: (f, form) => { const a = num(f.amount); put('goals', { ...S.goals.find(x => x.id === form.dataset.goal), auto: a > 0 ? 'tx:' + a : null }); },
   entry: (f, form) => {
     const g = S.goals.find(x => x.id === form.dataset.goal), value = g.unit === 'tiempo' ? parseTime(f.value) : num(f.value);
@@ -1028,7 +1044,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('change', e => { const el = e.target; if (CHANGES[el.dataset.change]) CHANGES[el.dataset.change](el); });
 $('#dlg').addEventListener('close', () => { if (pendingRender) { pendingRender = false; render(); } });
-addEventListener('hashchange', () => { view = location.hash.slice(1) || 'hoy'; editW = null; render(); $('#main').focus({ preventScroll: true }); scrollTo(0, 0); });
+addEventListener('hashchange', () => { view = location.hash.slice(1) || 'hoy'; editW = editG = null; render(); $('#main').focus({ preventScroll: true }); scrollTo(0, 0); });
 let lastNarrow = innerWidth < 900;
 addEventListener('resize', () => { const n = innerWidth < 900; if (n !== lastNarrow && view === 'semana') { lastNarrow = n; calOffset = 0; render(); } lastNarrow = n; });
 // El móvil corta la conexión en segundo plano: al volver, recarga todo para estar al día.
