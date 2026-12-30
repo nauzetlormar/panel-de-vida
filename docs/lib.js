@@ -100,3 +100,11 @@ export function autoEntries(goal, workouts, tx, year) {
   if (goal.auto?.startsWith('tx:')) return tx.filter(t => +t.amount === -goal.auto.slice(3) && /transferencia/i.test(t.description ?? '') && inYear(t)).map(t => ({ day: t.day, value: -t.amount }));
   return [];
 }
+
+// Días de un evento semanal, de day a until (AAAA-MM-DD, incluidos). Sin until: solo day.
+// shortcut: como máximo 53 (un año), porque cada repetición es una fila; pasar a una regla si se necesitan series sin fin.
+export function weeklyDays(day, until) {
+  const out = [day];
+  for (let d = addDays(new Date(day + 'T12:00'), 7); until && ymd(d) <= until && out.length < 53; d = addDays(d, 7)) out.push(ymd(d));
+  return out;
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries } from '../docs/lib.js';
+import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays } from '../docs/lib.js';
 import { categorize, txFromEB } from '../supabase/functions/_shared/finance.ts';
 import { mergeWorkout, ruleMet } from '../supabase/functions/_shared/workouts.ts';
 import { aggregate, sleepTotals } from '../supabase/functions/health-ingest/aggregate.ts';
@@ -168,4 +168,12 @@ test('objetivos automáticos: suman carreras o transferencias del importe exacto
   assert.equal(goalProgress(km, eKm), 3); // 12,5 de 500
   assert.equal(goalProgress(inv, [...eInv, { day: '2027-02-01', value: 1000 }]), 100); // lo manual se suma
   assert.deepEqual(autoEntries({ direction: 'up' }, runs, tx, 2027), []);
+});
+
+test('repetición semanal: incluye el último día, cruza año y cambio de hora, y tiene tope', () => {
+  assert.deepEqual(weeklyDays('2026-12-28', '2027-01-11'), ['2026-12-28', '2027-01-04', '2027-01-11']);
+  assert.deepEqual(weeklyDays('2027-03-22', '2027-04-06'), ['2027-03-22', '2027-03-29', '2027-04-05']);
+  assert.deepEqual(weeklyDays('2027-01-04', ''), ['2027-01-04']);
+  assert.deepEqual(weeklyDays('2027-01-04', '2026-12-01'), ['2027-01-04']);
+  assert.equal(weeklyDays('2027-01-04', '2099-01-01').length, 53);
 });

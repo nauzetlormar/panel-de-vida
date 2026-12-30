@@ -7,7 +7,7 @@ create table if not exists habit_logs   (id text primary key, user_id uuid not n
   habit_id text not null, day date not null);
 create table if not exists tasks        (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
   title text not null, due_at timestamptz, end_at timestamptz, category_id text, remind_at timestamptz, reminded boolean default false,
-  done boolean default false, created_at timestamptz default now()); -- con due_at es un evento del calendario
+  done boolean default false, created_at timestamptz default now(), series text); -- con due_at es un evento del calendario; series une las repeticiones semanales
 create table if not exists cal_categories (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
   name text not null, color text not null, sort int default 0);
 create table if not exists notes        (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,

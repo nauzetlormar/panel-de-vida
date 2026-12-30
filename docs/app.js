@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY, STRAVA_CLIENT_ID, TMDB_API_KEY } from './config.js';
-import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries } from './lib.js';
+import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays } from './lib.js';
 
 const TABLES = ['habits', 'habit_logs', 'tasks', 'cal_categories', 'notes', 'goals', 'goal_entries', 'goal_steps', 'health_daily', 'workouts', 'meals', 'summaries', 'fin_tx', 'shopping', 'wishes', 'debts', 'settings', 'books', 'shows'];
 const THEMES = [['Verde neón', '#3dff9a'], ['Menta', '#3dffd8'], ['Cian', '#3dd8ff'], ['Azul', '#5b8cff'], ['Violeta', '#b07cff'],
@@ -73,7 +73,7 @@ async function supaBackend() {
       for (;;) { const page = ok(await sb.from(t).select(cols).order('id').range(out.length, out.length + 999)); out.push(...page); if (page.length < 1000) return out; }
     },
     put: async (t, row) => ok(await sb.from(t).upsert(row)),
-    del: async (t, id) => ok(await sb.from(t).delete().eq('id', id)),
+    del: async (t, id) => ok(await sb.from(t).delete().in('id', [id].flat())),
     fn: async (name, body) => {
       const { data, error } = await sb.functions.invoke(name, { body });
       // el mensaje real del servidor viene en el cuerpo de la respuesta, no en error.message
@@ -95,8 +95,8 @@ function demoBackend() {
     demo: true,
     session: async () => ({ user: { email: 'demo' } }),
     load: async t => data[t] ?? [],
-    put: async (t, row) => { data[t] = (data[t] ?? []).filter(r => r.id !== row.id).concat(row); save(); },
-    del: async (t, id) => { data[t] = (data[t] ?? []).filter(r => r.id !== id); save(); },
+    put: async (t, row) => { const ids = [row].flat().map(r => r.id); data[t] = (data[t] ?? []).filter(r => !ids.includes(r.id)).concat(row); save(); },
+    del: async (t, id) => { const ids = [id].flat(); data[t] = (data[t] ?? []).filter(r => !ids.includes(r.id)); save(); },
     fn: async (_, body) => {
       if (body.action === 'meal') return { kcal: 540, protein: 38, carbs: 62, fat: 14 };
       if (body.action === 'recommend') return body.kind === 'book'
@@ -190,14 +190,17 @@ async function purgeShop() {
   softRender();
 }
 
+// row / id: uno o una lista
 async function put(t, row) {
-  S[t] = S[t].filter(r => r.id !== row.id).concat(row);
+  const ids = [row].flat().map(r => r.id);
+  S[t] = S[t].filter(r => !ids.includes(r.id)).concat(row);
   render();
   try { await db.put(t, row); } catch (e) { toast('No se pudo guardar: ' + e.message); S[t] = await db.load(t); render(); }
 }
 
 async function del(t, id) {
-  S[t] = S[t].filter(r => r.id !== id);
+  const ids = [id].flat();
+  S[t] = S[t].filter(r => !ids.includes(r.id));
   render();
   try { await db.del(t, id); } catch (e) { toast('No se pudo borrar: ' + e.message); S[t] = await db.load(t); render(); }
 }
@@ -777,6 +780,9 @@ function openEvent(task, day, minute = 540) {
       <div style="flex:1"><label for="ee">Termina</label><input id="ee" name="end" type="time" value="${task?.end_at ? hm(task.end_at) : d ? t(d.getHours() * 60 + d.getMinutes() + 60) : t(minute + 60)}" style="width:100%"></div></div>
     <label for="ec">Categoría</label>${catSelect('ec', task?.category_id ?? '')}
     <label for="er">${BELL} Aviso</label>${remindSelect('er', mode)}
+    ${task?.series ? `<p class="meta" data-serie style="margin:0">⟳ Se repite cada semana. Los cambios solo afectan a este día.</p>
+      <button type="button" class="btn" data-serie data-act="delseries" data-id="${task.id}">Borrar este y los siguientes</button>`
+      : `<label for="eu">Repetir cada semana hasta (vacío = no se repite)</label><input id="eu" name="until" type="date">`}
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${task ? `<button type="button" class="btn" data-act="deltask" data-id="${task.id}">Borrar</button>` : ''}
       <button type="button" class="btn" data-act="dupev">Duplicar</button><span style="display:flex;gap:8px;margin-left:auto"><button type="button" class="btn" data-act="closedlg">Cancelar</button><button class="btn primary">Guardar</button></span></div></form>`;
   dlg.showModal();
@@ -803,6 +809,10 @@ const ACTS = {
   delhabit: id => { const h = S.habits.find(x => x.id === id); if (confirm(`¿Quitar el hábito "${h.name}"? Su historial se conserva.`)) put('habits', { ...h, active: false }); },
   task: id => toggle('tasks', id),
   deltask: id => { if (confirm('¿Borrar esta tarea?')) { closeDlg(); del('tasks', id); } },
+  delseries: id => {
+    const t = S.tasks.find(x => x.id === id), ids = S.tasks.filter(x => x.series === t.series && new Date(x.due_at) >= new Date(t.due_at)).map(x => x.id);
+    if (confirm(`¿Borrar ${ids.length === 1 ? 'este evento' : `estos ${ids.length} eventos`}? No se puede deshacer.`)) { closeDlg(); del('tasks', ids); }
+  },
   delnote: id => confirm('¿Borrar esta nota?') && del('notes', id),
   delgoal: id => confirm('¿Borrar este objetivo y su historial?') && (S.goal_entries = S.goal_entries.filter(e => e.goal_id !== id), S.goal_steps = S.goal_steps.filter(e => e.goal_id !== id), del('goals', id)),
   autorun: id => { const g = S.goals.find(x => x.id === id); put('goals', { ...g, auto: g.auto ? null : 'run' }); },
@@ -824,8 +834,8 @@ const ACTS = {
   dupev: (_, el) => { // el formulario abierto pasa a ser la copia; el original no se toca (si era nuevo, se guarda antes)
     const form = el.form, f = form.elements; if (!form.reportValidity()) return;
     if (!f.id.value) FORMS.event(Object.fromEntries(new FormData(form)), form);
-    f.id.value = ''; form.querySelector('h2').textContent = 'Copia del evento: elige el día';
-    form.querySelector('[data-act=deltask]')?.remove(); el.remove();
+    f.id.value = ''; if (f.until) f.until.value = ''; form.querySelector('h2').textContent = 'Copia del evento: elige el día';
+    form.querySelectorAll('[data-act=deltask], [data-serie]').forEach(x => x.remove()); el.remove();
     if (!$('#dlg').open) $('#dlg').showModal();
     f.date.focus();
   },
@@ -915,13 +925,20 @@ const FORMS = {
     return put('tasks', { id: uid(), title: f.title, due_at: due?.toISOString() ?? null, end_at: due ? new Date(+due + 3600e3).toISOString() : null, remind_at: r?.toISOString() ?? null, reminded: false, done: false });
   },
   event: f => {
-    const old = S.tasks.find(t => t.id === f.id), due = new Date(`${f.date}T${f.start}`);
-    let end = f.end ? new Date(`${f.date}T${f.end}`) : null;
-    if (!end || end <= due) end = new Date(+due + 3600e3);
-    const r = remindAt(due, f.remind);
-    if (r && r < new Date()) toast('Ojo: la hora del aviso ya ha pasado, no se enviará.');
+    const old = S.tasks.find(t => t.id === f.id), days = weeklyDays(f.date, f.until), now = new Date();
+    if (f.until && days.length < 2) return toast('Para repetirlo, la fecha final debe ser al menos una semana después.');
+    const series = old?.series ?? (days.length > 1 ? uid() : null);
+    const rows = days.map((day, i) => {
+      const due = new Date(`${day}T${f.start}`), r = remindAt(due, f.remind);
+      let end = f.end ? new Date(`${day}T${f.end}`) : null;
+      if (!end || end <= due) end = new Date(+due + 3600e3);
+      return { done: false, ...old, ...(i && { done: false }), id: (!i && old?.id) || uid(), title: f.title, due_at: due.toISOString(), end_at: end.toISOString(), category_id: f.category || null,
+        remind_at: r?.toISOString() ?? null, reminded: !!r && r < now, series };
+    });
+    if (rows[0].reminded) toast('Ojo: la hora del aviso ya ha pasado, no se enviará.');
+    else if (rows.length > 1) toast(`${rows.length} eventos creados, hasta el ${days.at(-1).split('-').reverse().join('/')}`);
     closeDlg();
-    return put('tasks', { done: false, ...old, id: old?.id ?? uid(), title: f.title, due_at: due.toISOString(), end_at: end.toISOString(), category_id: f.category || null, remind_at: r?.toISOString() ?? null, reminded: false });
+    return put('tasks', rows);
   },
   cat: f => { put('cal_categories', { id: uid(), name: f.name, color: f.color, sort: S.cal_categories.length + 1 }); setTimeout(openCats); },
   note: f => put('notes', { id: uid(), title: f.title, body: f.body, updated_at: new Date().toISOString() }),
