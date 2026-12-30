@@ -108,3 +108,8 @@ export function weeklyDays(day, until) {
   for (let d = addDays(new Date(day + 'T12:00'), 7); until && ymd(d) <= until && out.length < 53; d = addDays(d, 7)) out.push(ymd(d));
   return out;
 }
+
+// Rejilla de la Agenda: minutos del día ↔ píxeles. Con la madrugada unida (open = false), de 00:00 a 06:00 ocupa lo mismo que una hora.
+export const NIGHT = 360;
+export const minToY = (m, hourH, open) => { const n = open ? 6 * hourH : hourH; return m < NIGHT ? (m / NIGHT) * n : n + ((m - NIGHT) / 60) * hourH; };
+export const yToMin = (y, hourH, open) => { const n = open ? 6 * hourH : hourH; return y < n ? (y / n) * NIGHT : NIGHT + ((y - n) / hourH) * 60; };

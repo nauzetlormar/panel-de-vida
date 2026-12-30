@@ -407,3 +407,5 @@ body.loggedout nav, body.loggedout a.gear { display: none; }
 .bars > div { position: relative; }
 .bars .tip { position: absolute; top: -26px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 3px 8px; border-radius: 7px; font-size: 12.5px; white-space: nowrap; color: var(--text); background: var(--dlg); border: 1px solid var(--line-2); opacity: 0; pointer-events: none; transition: opacity .1s; }
 .bars > div:hover .tip, .bars > div:focus .tip { opacity: 1; }
+.night { position: absolute; inset: 0 0 auto; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--neon) 7%, var(--surf)) 0 6px, var(--surf) 6px 12px); border-bottom: 1px solid var(--line-2); }
+.nightbtn { position: absolute; top: 0; left: 0; width: 52px; height: 36px; padding: 0; border: 0; background: none; font: inherit; font-size: 11px; color: var(--neon); cursor: pointer; z-index: 2; }

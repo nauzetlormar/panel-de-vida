@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY, STRAVA_CLIENT_ID, TMDB_API_KEY } from './config.js';
-import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays } from './lib.js';
+import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays, NIGHT, minToY, yToMin } from './lib.js';
 
 const TABLES = ['habits', 'habit_logs', 'tasks', 'cal_categories', 'notes', 'goals', 'goal_entries', 'goal_steps', 'health_daily', 'workouts', 'meals', 'summaries', 'fin_tx', 'shopping', 'wishes', 'debts', 'settings', 'books', 'shows'];
 const THEMES = [['Verde neón', '#3dff9a'], ['Menta', '#3dffd8'], ['Cian', '#3dd8ff'], ['Azul', '#5b8cff'], ['Violeta', '#b07cff'],
@@ -11,6 +11,8 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const MONTHS_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const WD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const HOUR_H = 48; // px por hora en el calendario
+let nightOpen = false; // la madrugada (00–06) va unida en una franja de una hora; se despliega al tocarla
+const yOf = m => minToY(m, HOUR_H, nightOpen), minAt = y => yToMin(y, HOUR_H, nightOpen);
 const durTxt = m => m == null ? '?' : m % 1 ? fmtTime(Math.round(m * 60)) : m + ' min';
 const durIn = v => { const sec = parseTime(v); return sec ? sec / 60 : null; };
 const holiday = k => holidays(+k.slice(0, 4))[k];
@@ -72,7 +74,7 @@ async function supaBackend() {
       const out = [];
       for (;;) { const page = ok(await sb.from(t).select(cols).order('id').range(out.length, out.length + 999)); out.push(...page); if (page.length < 1000) return out; }
     },
-    put: async (t, row) => ok(await sb.from(t).upsert(row)),
+    put: async (t, row) => ok(await sb.from(t).upsert(row, { defaultToNull: false })), // si en una lista a alguna fila le falta una columna, usa su valor por defecto y no null
     del: async (t, id) => ok(await sb.from(t).delete().in('id', [id].flat())),
     fn: async (name, body) => {
       const { data, error } = await sb.functions.invoke(name, { body });
@@ -514,17 +516,20 @@ const VIEWS = {
             return { id: w.id, s, e: Math.min(1440, s + Math.max(20, w.duration_min ?? 30)), html: `<div class="tev w" data-act="gosalud" style="--c:${catColor('c_deporte')}" title="${esc(w.title)}"><b>${wIcon(w.kind)} ${esc(w.title || w.kind)}</b><span class="num">${durTxt(w.duration_min)}${w.distance_km ? ' · ' + w.distance_km + ' km' : ''}</span></div>` };
           }),
         ];
-        const lay = layoutDay(evs);
+        // con la madrugada unida, lo que empieza en ella ocupa la franja entera (en columnas si hay varios)
+        const pos = evs.map(ev => nightOpen || ev.s >= NIGHT ? ev : { ...ev, s: 0, e: Math.max(ev.e, NIGHT) });
+        const lay = layoutDay(pos);
         const allDay = S.workouts.filter(w => w.day === k && !w.start_at).map(w => `<div class="ev w" style="--c:${catColor('c_deporte')}">${wIcon(w.kind)} ${esc(w.title || w.kind)}</div>`).join('');
         return {
           head: `<div class="dh ${k === today() ? 'today' : ''}"><span>${WD[d.getDay()].slice(0, 3)}</span><b class="num">${d.getDate()}</b>${holiday(k) ? `<div class="hol">${esc(holiday(k))}</div>` : ''}${allDay}</div>`,
           col: `<div class="daycol" data-act="slot" data-day="${k}" aria-label="${WD[d.getDay()]} ${d.getDate()}: toca una hora para añadir">
-            ${evs.map(ev => `<div class="evpos" style="top:${(ev.s / 60) * HOUR_H}px;height:${Math.max(22, ((ev.e - ev.s) / 60) * HOUR_H - 2)}px;left:calc(${(lay[ev.id].col / lay[ev.id].cols) * 100}% + 2px);width:calc(${100 / lay[ev.id].cols}% - 4px)">${ev.html}</div>`).join('')}
-            ${k === today() ? `<div class="nowline" style="top:${(nowMin / 60) * HOUR_H}px"></div>` : ''}</div>`,
+            ${nightOpen ? '' : `<div class="night" style="height:${HOUR_H}px"></div>`}
+            ${pos.map((ev, i) => `<div class="evpos" data-s="${evs[i].s}" data-e="${evs[i].e}" style="top:${yOf(ev.s)}px;height:${Math.max(22, yOf(ev.e) - yOf(ev.s) - 2)}px;left:calc(${(lay[ev.id].col / lay[ev.id].cols) * 100}% + 2px);width:calc(${100 / lay[ev.id].cols}% - 4px)">${ev.html}</div>`).join('')}
+            ${k === today() ? `<div class="nowline" style="top:${yOf(nowMin)}px"></div>` : ''}</div>`,
         };
       });
       body = `<div class="tg" style="--n:${n}"><div class="tg-head"><div></div>${cols.map(c => c.head).join('')}</div>
-        <div class="tg-body" id="tgbody"><div class="tg-inner" style="height:${24 * HOUR_H}px"><div class="hours">${[...Array(24)].map((_, h) => `<span style="top:${h * HOUR_H}px">${h ? pad(h) + ':00' : ''}</span>`).join('')}</div>${cols.map(c => c.col).join('')}</div></div></div>`;
+        <div class="tg-body" id="tgbody"><div class="tg-inner" style="height:${yOf(1440)}px"><div class="hours"><button class="nightbtn" data-act="night" aria-expanded="${nightOpen}" aria-label="${nightOpen ? 'Unir' : 'Desplegar'} las horas de 00:00 a 06:00">${nightOpen ? '▴ unir' : '00–06 ▾'}</button>${[...Array(24)].map((_, h) => !h || (h < 6 && !nightOpen) ? '' : `<span style="top:${yOf(h * 60)}px">${pad(h)}:00</span>`).join('')}</div>${cols.map(c => c.col).join('')}</div></div></div>`;
     }
     return `<div class="toolbar">
         <button class="btn" data-act="cal" data-d="-1" aria-label="Anterior">←</button><button class="btn" data-act="cal" data-d="1" aria-label="Siguiente">→</button>
@@ -755,7 +760,7 @@ function render() {
   document.querySelectorAll('nav a, a.gear').forEach(a => a.classList.toggle('on', a.dataset.v === view));
   main.innerHTML = (db?.demo ? `<p class="meta demobar">Modo prueba: los datos se guardan solo en este dispositivo. La IA, el banco, el reloj y los avisos funcionarán al conectar la nube.
     <button class="btn small" data-act="demoreset">Empezar en limpio</button></p>` : '') + VIEWS[view]();
-  const tb = $('#tgbody'); if (tb) tb.scrollTop = entering || keepScroll == null ? 7 * HOUR_H : keepScroll; // el calendario abre a las 7:00
+  const tb = $('#tgbody'); if (tb) tb.scrollTop = entering || keepScroll == null ? (nightOpen ? yOf(NIGHT) : 0) : keepScroll; // el calendario abre a las 6:00
   // Animación de entrada solo al cambiar de pestaña, no al refrescar datos.
   main.classList.remove('enter');
   if (entering) {
@@ -780,7 +785,7 @@ function openEvent(task, day, minute = 540) {
       <div style="flex:1"><label for="ee">Termina</label><input id="ee" name="end" type="time" value="${task?.end_at ? hm(task.end_at) : d ? t(d.getHours() * 60 + d.getMinutes() + 60) : t(minute + 60)}" style="width:100%"></div></div>
     <label for="ec">Categoría</label>${catSelect('ec', task?.category_id ?? '')}
     <label for="er">${BELL} Aviso</label>${remindSelect('er', mode)}
-    ${task?.series ? `<p class="meta" data-serie style="margin:0">⟳ Se repite cada semana. Los cambios solo afectan a este día.</p>
+    ${task?.series ? `<label for="es" data-serie>⟳ Se repite cada semana. Aplicar los cambios a</label><select id="es" name="scope" data-serie><option value="one">Solo este día</option><option value="next">Este y los siguientes</option><option value="all">Toda la serie</option></select>
       <button type="button" class="btn" data-serie data-act="delseries" data-id="${task.id}">Borrar este y los siguientes</button>`
       : `<label for="eu">Repetir cada semana hasta (vacío = no se repite)</label><input id="eu" name="until" type="date">`}
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${task ? `<button type="button" class="btn" data-act="deltask" data-id="${task.id}">Borrar</button>` : ''}
@@ -830,7 +835,12 @@ const ACTS = {
   cal: (_, el) => { calOffset = +el.dataset.d === 0 ? 0 : calOffset + +el.dataset.d; render(); },
   calmode: (_, el) => { calMode = el.dataset.m; calOffset = 0; render(); },
   newon: (_, el) => openEvent(null, el.dataset.day),
-  slot: (_, el, e) => { const m = Math.floor(((e.clientY - el.getBoundingClientRect().top) / HOUR_H) * 2) * 30; openEvent(null, el.dataset.day, Math.max(0, Math.min(1410, m))); },
+  night: () => { nightOpen = !nightOpen; render(); },
+  slot: (_, el, e) => {
+    const m = Math.floor(minAt(e.clientY - el.getBoundingClientRect().top) / 30) * 30;
+    if (m < NIGHT && !nightOpen) return ACTS.night(); // en la franja unida no se puede elegir la hora: primero se despliega
+    openEvent(null, el.dataset.day, Math.max(0, Math.min(1410, m)));
+  },
   dupev: (_, el) => { // el formulario abierto pasa a ser la copia; el original no se toca (si era nuevo, se guarda antes)
     const form = el.form, f = form.elements; if (!form.reportValidity()) return;
     if (!f.id.value) FORMS.event(Object.fromEntries(new FormData(form)), form);
@@ -928,14 +938,20 @@ const FORMS = {
     const old = S.tasks.find(t => t.id === f.id), days = weeklyDays(f.date, f.until), now = new Date();
     if (f.until && days.length < 2) return toast('Para repetirlo, la fecha final debe ser al menos una semana después.');
     const series = old?.series ?? (days.length > 1 ? uid() : null);
-    const rows = days.map((day, i) => {
+    // editar la serie: cada repetición conserva su semana y se mueve los mismos días que esta
+    const noon = d => new Date(d + 'T12:00'), dayOf = t => ymd(new Date(t.due_at));
+    const moved = old ? Math.round((noon(f.date) - noon(dayOf(old))) / 864e5) : 0;
+    const serie = old?.series && ['next', 'all'].includes(f.scope) && S.tasks.filter(x => x.series === old.series && (f.scope === 'all' || new Date(x.due_at) >= new Date(old.due_at)));
+    const items = serie ? serie.map(x => ({ base: x, day: ymd(addDays(noon(dayOf(x)), moved)) })) : days.map((day, i) => ({ base: i ? { ...old, id: null, done: false } : old, day }));
+    const rows = items.map(({ base, day }) => {
       const due = new Date(`${day}T${f.start}`), r = remindAt(due, f.remind);
       let end = f.end ? new Date(`${day}T${f.end}`) : null;
       if (!end || end <= due) end = new Date(+due + 3600e3);
-      return { done: false, ...old, ...(i && { done: false }), id: (!i && old?.id) || uid(), title: f.title, due_at: due.toISOString(), end_at: end.toISOString(), category_id: f.category || null,
+      return { done: false, ...base, id: base?.id ?? uid(), title: f.title, due_at: due.toISOString(), end_at: end.toISOString(), category_id: f.category || null,
         remind_at: r?.toISOString() ?? null, reminded: !!r && r < now, series };
     });
-    if (rows[0].reminded) toast('Ojo: la hora del aviso ya ha pasado, no se enviará.');
+    if (serie) toast(`${rows.length} ${rows.length === 1 ? 'evento actualizado' : 'eventos actualizados'}`);
+    else if (rows[0].reminded) toast('Ojo: la hora del aviso ya ha pasado, no se enviará.');
     else if (rows.length > 1) toast(`${rows.length} eventos creados, hasta el ${days.at(-1).split('-').reverse().join('/')}`);
     closeDlg();
     return put('tasks', rows);
@@ -1033,15 +1049,17 @@ document.addEventListener('pointerdown', e => {
   const btn = e.target.closest('.tev[data-act="editev"]'), t = btn && S.tasks.find(x => x.id === btn.dataset.id);
   if (!t || e.button || e.pointerType !== 'mouse') return;
   const box = btn.closest('.evpos'), r0 = btn.getBoundingClientRect(), resize = e.clientY > r0.bottom - 7;
-  const top0 = box.offsetTop, h0 = box.offsetHeight, day0 = box.parentElement.dataset.day;
+  const s0 = +box.dataset.s, e0 = +box.dataset.e, day0 = box.parentElement.dataset.day;
   let dMin = 0, day = day0, moved = false;
   const move = ev => {
-    dMin = Math.round((ev.clientY - e.clientY) / HOUR_H * 4) * 15;
+    const m0 = resize ? e0 : s0, m = Math.max(0, Math.min(resize ? 1440 : 1425, minAt(yOf(m0) + ev.clientY - e.clientY)));
+    // dentro de la franja unida 1 px son 7 minutos: moverse por ella no cambia la hora
+    dMin = !nightOpen && m0 < NIGHT && m < NIGHT ? 0 : Math.round((m - m0) / 15) * 15;
     moved ||= Math.abs(ev.clientY - e.clientY) > 4 || Math.abs(ev.clientX - e.clientX) > 4;
     if (!moved) return;
     box.classList.add('dragging');
-    if (resize) { box.style.height = Math.max(HOUR_H / 4, h0 + (dMin / 60) * HOUR_H) + 'px'; return; }
-    box.style.top = top0 + (dMin / 60) * HOUR_H + 'px';
+    if (resize) { box.style.height = Math.max(HOUR_H / 4, yOf(e0 + dMin) - box.offsetTop - 2) + 'px'; return; }
+    box.style.top = (!nightOpen && s0 + dMin < NIGHT ? 0 : yOf(s0 + dMin)) + 'px';
     const col = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.daycol');
     if (col && col.dataset.day !== day) { day = col.dataset.day; col.append(box); }
   };
