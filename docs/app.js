@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY, STRAVA_CLIENT_ID, TMDB_API_KEY } from './config.js';
-import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired } from './lib.js';
+import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries } from './lib.js';
 
 const TABLES = ['habits', 'habit_logs', 'tasks', 'cal_categories', 'notes', 'goals', 'goal_entries', 'goal_steps', 'health_daily', 'workouts', 'meals', 'summaries', 'fin_tx', 'shopping', 'wishes', 'debts', 'settings', 'books', 'shows'];
 const THEMES = [['Verde neón', '#3dff9a'], ['Menta', '#3dffd8'], ['Cian', '#3dd8ff'], ['Azul', '#5b8cff'], ['Violeta', '#b07cff'],
@@ -68,7 +68,10 @@ async function supaBackend() {
     sb,
     session: async () => ok(await sb.auth.getSession()).session,
     // shortcut: carga todas las filas de cada tabla; con años de datos bastará, si crece mucho filtrar por fecha.
-    load: async (t, cols = '*') => ok(await sb.from(t).select(cols).limit(10000)),
+    load: async (t, cols = '*') => { // de 1000 en 1000: es el máximo que Supabase devuelve por petición
+      const out = [];
+      for (;;) { const page = ok(await sb.from(t).select(cols).order('id').range(out.length, out.length + 999)); out.push(...page); if (page.length < 1000) return out; }
+    },
     put: async (t, row) => ok(await sb.from(t).upsert(row)),
     del: async (t, id) => ok(await sb.from(t).delete().eq('id', id)),
     fn: async (name, body) => {
@@ -381,8 +384,8 @@ function ring(pct, label) {
 
 function bars(days, val, fmt) {
   const vals = days.map(val), max = Math.max(1, ...vals.map(v => v ?? 0));
-  return `<div class="bars">${days.map((d, i) => `<div title="${d}: ${vals[i] == null ? 'sin datos' : fmt(vals[i])}">
-    <span style="height:${((vals[i] ?? 0) / max) * 100}%"></span>${WD[new Date(d + 'T12:00').getDay()].slice(0, 1).toUpperCase()}</div>`).join('')}</div>`;
+  return `<div class="bars">${days.map((d, i) => `<div tabindex="0"><b class="tip num">${vals[i] == null ? 'sin datos' : fmt(vals[i])}</b>
+    <span style="height:calc((100% - 22px) * ${(vals[i] ?? 0) / max})"></span>${WD[new Date(d + 'T12:00').getDay()].slice(0, 1).toUpperCase()}</div>`).join('')}</div>`;
 }
 
 // Gráfica mensual de líneas (ingresos vs gastos): 2px, marcadores de 8px con tooltip nativo.
@@ -562,7 +565,8 @@ const VIEWS = {
     }
     const goals = [...S.goals].sort((a, b) => AREAS.indexOf(a.area) - AREAS.indexOf(b.area));
     const goalCard = g => {
-      const es = S.goal_entries.filter(e => e.goal_id === g.id).sort((a, b) => b.day.localeCompare(a.day));
+      // automático: lo del año en curso (carreras o transferencias) + lo que añadas a mano este año
+      const es = [...autoEntries(g, S.workouts, S.fin_tx, year), ...S.goal_entries.filter(e => e.goal_id === g.id && (!g.auto || e.day.startsWith(year)))].sort((a, b) => b.day.localeCompare(a.day));
       const st = S.goal_steps.filter(s => s.goal_id === g.id).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
       const p = goalProgress(g, es, st);
       const head = `<div style="display:flex;align-items:start;gap:8px"><span class="auto" style="margin:3px 0 0">${esc(g.area)}</span>
@@ -575,15 +579,19 @@ const VIEWS = {
         <form class="row" data-form="step" data-goal="${g.id}"><label class="vh" for="sp_${g.id}">Nuevo paso</label><input id="sp_${g.id}" name="title" placeholder="Añadir paso (ej. comprar vuelos)" required autocomplete="off"><button class="btn">+</button></form>
         ${st.length ? '' : `<button class="btn ${g.done ? 'primary' : ''}" data-act="goaldone" data-id="${g.id}" style="margin-top:10px;width:100%">${g.done ? '✓ Conseguido' : 'Marcar como conseguido'}</button>`}</div>`;
       const fv = v => g.unit === 'tiempo' ? fmtTime(v) : `${(+v).toLocaleString('es')} ${g.unit}`;
-      const shown = es.length ? (g.direction === 'down' ? Math.min(...es.map(e => +e.value)) : +es[0].value) : null;
+      const shown = es.length ? (g.auto ? Math.round(es.reduce((a, e) => a + +e.value, 0) * 100) / 100 : g.direction === 'down' ? Math.min(...es.map(e => +e.value)) : +es[0].value) : null;
       return `<div class="card ${p === 100 ? 'glow' : ''}">${head}
-        <div class="sub"><span>${g.direction === 'down' ? 'Mejor' : 'Actual'} <b class="num">${shown == null ? '–' : fv(shown)}</b></span><span>Objetivo <b class="num">${g.direction === 'down' ? '≤' : '≥'} ${fv(g.target)}</b></span></div>
+        <div class="sub"><span>${g.auto ? 'En ' + year : g.direction === 'down' ? 'Mejor' : 'Actual'} <b class="num">${shown == null ? '–' : fv(shown)}</b></span><span>Objetivo <b class="num">${g.direction === 'down' ? '≤' : '≥'} ${fv(g.target)}</b></span></div>
         <form class="row" data-form="entry" data-goal="${g.id}"><label class="vh" for="ev_${g.id}">Nueva marca</label>
           <input id="ev_${g.id}" name="value" placeholder="${g.unit === 'tiempo' ? 'mm:ss' : g.unit}" inputmode="${g.unit === 'tiempo' ? 'text' : 'decimal'}" required autocomplete="off">
           <label class="vh" for="ed_${g.id}">Fecha</label><input id="ed_${g.id}" name="day" type="date" value="${today()}" max="${today()}" style="flex:1 1 150px">
-          <button class="btn">Registrar</button></form>
+          <button class="btn">${g.auto ? 'Sumar' : 'Registrar'}</button></form>
+        ${g.auto ? `<p class="meta" style="margin:10px 0 0">⟳ Se suman solas ${g.auto === 'run' ? 'tus carreras' : `las transferencias de ${eur(+g.auto.slice(3))}`} de ${year}.</p>` : ''}
+        ${g.direction === 'up' && ['km', '€'].includes(g.unit) ? `<details style="margin-top:10px"><summary class="meta">Suma automática</summary>${g.unit === 'km'
+          ? `<button class="btn small" data-act="autorun" data-id="${g.id}" style="margin-top:8px">${g.auto ? 'Dejar de sumar mis carreras' : 'Sumar mis carreras'}</button>`
+          : `<form class="row" data-form="autotx" data-goal="${g.id}"><label class="vh" for="ax_${g.id}">Importe exacto de la transferencia</label><input id="ax_${g.id}" name="amount" inputmode="decimal" placeholder="Importe de la transferencia (vacío = ninguna)" value="${g.auto ? g.auto.slice(3) : ''}" autocomplete="off"><button class="btn">Guardar</button></form>`}</details>` : ''}
         ${es.length ? `<details style="margin-top:10px"><summary class="meta">Historial (${es.length})</summary><ul class="list" style="margin-top:6px">${es.map(e =>
-          `<li><span class="grow num">${fv(e.value)}</span><span class="meta">${e.day.split('-').reverse().join('/')}</span><button class="x" data-act="delentry" data-id="${e.id}" aria-label="Borrar marca">×</button></li>`).join('')}</ul></details>` : ''}</div>`;
+          `<li><span class="grow num">${fv(e.value)}</span><span class="meta">${e.day.split('-').reverse().join('/')}${e.id ? '' : ' · auto'}</span>${e.id ? `<button class="x" data-act="delentry" data-id="${e.id}" aria-label="Borrar marca">×</button>` : ''}</li>`).join('')}</ul></details>` : ''}</div>`;
     };
     return `<section class="grid">
       ${goals.map(goalCard).join('')}
@@ -792,6 +800,7 @@ const ACTS = {
   deltask: id => { if (confirm('¿Borrar esta tarea?')) { closeDlg(); del('tasks', id); } },
   delnote: id => confirm('¿Borrar esta nota?') && del('notes', id),
   delgoal: id => confirm('¿Borrar este objetivo y su historial?') && (S.goal_entries = S.goal_entries.filter(e => e.goal_id !== id), S.goal_steps = S.goal_steps.filter(e => e.goal_id !== id), del('goals', id)),
+  autorun: id => { const g = S.goals.find(x => x.id === id); put('goals', { ...g, auto: g.auto ? null : 'run' }); },
   delentry: id => del('goal_entries', id),
   step: id => toggle('goal_steps', id),
   delstep: id => del('goal_steps', id),
@@ -902,6 +911,7 @@ const FORMS = {
     return put('goals', { id: uid(), area: f.area, title: f.title, kind: 'metric', direction: f.direction, target, unit: f.unit, done: false });
   },
   step: (f, form) => put('goal_steps', { id: uid(), goal_id: form.dataset.goal, title: f.title, done: false, sort: S.goal_steps.filter(s => s.goal_id === form.dataset.goal).length + 1 }),
+  autotx: (f, form) => { const a = num(f.amount); put('goals', { ...S.goals.find(x => x.id === form.dataset.goal), auto: a > 0 ? 'tx:' + a : null }); },
   entry: (f, form) => {
     const g = S.goals.find(x => x.id === form.dataset.goal), value = g.unit === 'tiempo' ? parseTime(f.value) : num(f.value);
     if (value == null || Number.isNaN(value)) return toast(g.unit === 'tiempo' ? 'Escribe el tiempo como mm:ss, por ejemplo 54:30' : 'Escribe un número');

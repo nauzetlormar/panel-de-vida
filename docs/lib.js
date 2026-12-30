@@ -60,7 +60,7 @@ export function goalProgress(goal, entries = [], steps = []) {
     if (best <= t) return 100;
     return Math.max(0, Math.min(99, Math.round(((base - best) / (base - t)) * 100)));
   }
-  const last = vals.at(-1);
+  const last = goal.auto ? Math.round(vals.reduce((a, v) => a + v, 0) * 100) / 100 : vals.at(-1); // automático: se acumula
   return last >= t ? 100 : Math.max(0, Math.min(99, Math.round((last / t) * 100)));
 }
 
@@ -91,3 +91,12 @@ export function holidays(y) {
 
 // Producto comprado hace más de una hora
 export const shopExpired = (x, now = Date.now()) => !!(x.done && x.done_at) && now - new Date(x.done_at) > 36e5;
+
+// Aportaciones automáticas a un objetivo en un año. auto: 'run' (km de las carreras) | 'tx:200' (transferencias enviadas de 200 € exactos;
+// el banco no dice a quién van, por eso se reconocen por el importe).
+export function autoEntries(goal, workouts, tx, year) {
+  const inYear = x => x.day.startsWith(String(year));
+  if (goal.auto === 'run') return workouts.filter(w => w.kind === 'run' && +w.distance_km > 0 && inYear(w)).map(w => ({ day: w.day, value: +w.distance_km }));
+  if (goal.auto?.startsWith('tx:')) return tx.filter(t => +t.amount === -goal.auto.slice(3) && /transferencia/i.test(t.description ?? '') && inYear(t)).map(t => ({ day: t.day, value: -t.amount }));
+  return [];
+}

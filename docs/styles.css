@@ -404,3 +404,6 @@ body.loggedout nav, body.loggedout a.gear { display: none; }
 .txlist { margin-top: 12px; }
 .txlist > summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
 @media (min-width: 901px) { .grid.q4 { grid-template-columns: repeat(4, 1fr); } }
+.bars > div { position: relative; }
+.bars .tip { position: absolute; top: -26px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 3px 8px; border-radius: 7px; font-size: 12.5px; white-space: nowrap; color: var(--text); background: var(--dlg); border: 1px solid var(--line-2); opacity: 0; pointer-events: none; transition: opacity .1s; }
+.bars > div:hover .tip, .bars > div:focus .tip { opacity: 1; }

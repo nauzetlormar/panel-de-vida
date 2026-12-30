@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired } from '../docs/lib.js';
+import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries } from '../docs/lib.js';
 import { categorize, txFromEB } from '../supabase/functions/_shared/finance.ts';
 import { mergeWorkout, ruleMet } from '../supabase/functions/_shared/workouts.ts';
 import { aggregate, sleepTotals } from '../supabase/functions/health-ingest/aggregate.ts';
@@ -154,4 +154,18 @@ test('compra: lo comprado caduca a la hora; lo pendiente, nunca', () => {
   assert.equal(shopExpired({ done: true, done_at: '2026-12-22T18:01:00Z' }, now), false);
   assert.equal(shopExpired({ done: false, done_at: null }, now), false);
   assert.equal(shopExpired({ done: true }, now), false); // sin hora no se borra
+});
+
+test('objetivos automáticos: suman carreras o transferencias del importe exacto, solo del año', () => {
+  const runs = [{ kind: 'run', distance_km: 5, day: '2027-01-02' }, { kind: 'run', distance_km: 7.5, day: '2027-01-05' },
+    { kind: 'run', distance_km: 10, day: '2026-12-31' }, { kind: 'walking', distance_km: 3, day: '2027-01-03' }, { kind: 'run', distance_km: null, day: '2027-01-04' }];
+  const tx = [{ amount: -200, description: 'PAGO TRANSFERENCIAS', day: '2027-01-03' }, { amount: -100, description: 'PAGO TRANSFERENCIAS', day: '2027-01-03' },
+    { amount: -200, description: 'ZARA', day: '2027-01-04' }, { amount: 200, description: 'TRANSFERENCIA RECIBIDA', day: '2027-01-05' }];
+  const km = { auto: 'run', direction: 'up', target: 500 }, inv = { auto: 'tx:200', direction: 'up', target: 1200 };
+  const eKm = autoEntries(km, runs, tx, 2027), eInv = autoEntries(inv, runs, tx, 2027);
+  assert.deepEqual(eKm.map(e => e.value), [5, 7.5]);
+  assert.deepEqual(eInv, [{ day: '2027-01-03', value: 200 }]);
+  assert.equal(goalProgress(km, eKm), 3); // 12,5 de 500
+  assert.equal(goalProgress(inv, [...eInv, { day: '2027-02-01', value: 1000 }]), 100); // lo manual se suma
+  assert.deepEqual(autoEntries({ direction: 'up' }, runs, tx, 2027), []);
 });

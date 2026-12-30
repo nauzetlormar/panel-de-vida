@@ -16,7 +16,7 @@ create table if not exists notes        (id text primary key, user_id uuid not n
 -- kind 'hitos': objetivo sin cantidad (ej. hacer un viaje), progreso por pasos de goal_steps o marcado como hecho.
 create table if not exists goals        (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
   area text not null, title text not null, kind text not null default 'metric', direction text default 'down', target numeric, unit text default 'tiempo',
-  done boolean default false);
+  done boolean default false, auto text); -- auto: 'run' suma los km de las carreras | 'tx:200' suma las transferencias de 200 €
 create table if not exists goal_steps   (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
   goal_id text not null references goals on delete cascade, title text not null, done boolean default false, sort int default 0);
 create table if not exists goal_entries (id text primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade,
