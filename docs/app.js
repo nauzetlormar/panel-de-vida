@@ -777,8 +777,8 @@ function openEvent(task, day, minute = 540) {
       <div style="flex:1"><label for="ee">Termina</label><input id="ee" name="end" type="time" value="${task?.end_at ? hm(task.end_at) : d ? t(d.getHours() * 60 + d.getMinutes() + 60) : t(minute + 60)}" style="width:100%"></div></div>
     <label for="ec">Categoría</label>${catSelect('ec', task?.category_id ?? '')}
     <label for="er">${BELL} Aviso</label>${remindSelect('er', mode)}
-    <div style="display:flex;gap:8px;margin-top:6px">${task ? `<button type="button" class="btn" data-act="deltask" data-id="${task.id}">Borrar</button>` : ''}
-      <span style="flex:1"></span><button type="button" class="btn" data-act="closedlg">Cancelar</button><button class="btn primary">Guardar</button></div></form>`;
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${task ? `<button type="button" class="btn" data-act="deltask" data-id="${task.id}">Borrar</button>` : ''}
+      <button type="button" class="btn" data-act="dupev">Duplicar</button><span style="display:flex;gap:8px;margin-left:auto"><button type="button" class="btn" data-act="closedlg">Cancelar</button><button class="btn primary">Guardar</button></span></div></form>`;
   dlg.showModal();
   if (!task) $('#et').focus();
 }
@@ -821,6 +821,14 @@ const ACTS = {
   calmode: (_, el) => { calMode = el.dataset.m; calOffset = 0; render(); },
   newon: (_, el) => openEvent(null, el.dataset.day),
   slot: (_, el, e) => { const m = Math.floor(((e.clientY - el.getBoundingClientRect().top) / HOUR_H) * 2) * 30; openEvent(null, el.dataset.day, Math.max(0, Math.min(1410, m))); },
+  dupev: (_, el) => { // el formulario abierto pasa a ser la copia; el original no se toca (si era nuevo, se guarda antes)
+    const form = el.form, f = form.elements; if (!form.reportValidity()) return;
+    if (!f.id.value) FORMS.event(Object.fromEntries(new FormData(form)), form);
+    f.id.value = ''; form.querySelector('h2').textContent = 'Copia del evento: elige el día';
+    form.querySelector('[data-act=deltask]')?.remove(); el.remove();
+    if (!$('#dlg').open) $('#dlg').showModal();
+    f.date.focus();
+  },
   editev: id => openEvent(S.tasks.find(t => t.id === id)),
   cats: () => openCats(),
   delcat: id => { if (confirm('¿Borrar esta categoría? Sus eventos quedan sin categoría.')) { del('cal_categories', id); setTimeout(openCats); } },
