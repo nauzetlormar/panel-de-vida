@@ -90,7 +90,7 @@ npx supabase secrets set --project-ref TU_PROYECTO OWNER_USER_ID=... INGEST_KEY=
 
 1. **Mi Fitness** (Android): **Perfil → Añadir cuentas de terceros → Health Connect**, y permite todo (pasos, sueño, frecuencia cardiaca, ejercicio).
    **Hevy**: **Perfil → ⚙ → Integraciones → Health Connect**, y permite escribir entrenamientos.
-   **Carreras y paseos del reloj**: Mi Fitness no los pasa a Health Connect. Truco gratis: en **Mi Fitness → Perfil → Añadir cuentas de terceros → Strava** (cuenta gratuita), y en la app de **Strava → Tú → ⚙ → Gestionar apps y dispositivos → Health Connect**, permite todo. Strava los manda a Health Connect con tiempo y distancia (solo actividades con GPS).
+   **Carreras y paseos del reloj**: se añaden a mano en **Salud → Entrenos de la semana**. Mi Fitness no los pasa a Health Connect y, probado el 31/12/2026, enlazarlo con Strava tampoco sirve: la carrera no llegó a Health Connect. Alternativa sin probar: la app no oficial [Better Mi Fitness Sync](https://github.com/ilyasaftr/better-mi-fitness-sync), que pide la cuenta de Xiaomi (activar solo *Workouts*).
 2. Instala **HC Webhook**: gratis desde GitHub (https://github.com/mcnaveen/health-connect-webhook/releases, archivo `app-foss-release.apk`; en Google Play es de pago) y dale permiso de lectura de *Pasos, Sueño, Frecuencia cardiaca en reposo y Ejercicio*.
 3. Añade un webhook:
    - En la pestaña **Webhooks**, pega en **New Webhook URL**: `https://TU_PROYECTO.supabase.co/functions/v1/health-ingest?key=TU_INGEST_KEY` y pulsa **Add Webhook**.
@@ -98,7 +98,7 @@ npx supabase secrets set --project-ref TU_PROYECTO OWNER_USER_ID=... INGEST_KEY=
 4. **Ajustes de Android → Apps → HC Webhook → Batería → Sin restricciones**, y lo mismo para Mi Fitness. Xiaomi cierra las apps en segundo plano si no lo haces.
 5. Pulsa **Sync now** en HC Webhook y comprueba que aparecen tus pasos y tu sueño en **Hoy**.
 
-6. **Strava (opcional, solo con suscripción de Strava):** desde junio de 2026 Strava exige suscripción para crear una app de su API. Sin ella no hace falta: las carreras grabadas con el reloj ya llegan por Health Connect. Si la tienes: crea la app, pon el Client ID en `config.js` y el secreto en Supabase, y en la app pulsa **Salud → Conectar Strava**. Desde entonces se sincroniza cada hora, y también con el botón **↻ Strava**.
+6. **Strava (opcional, solo con suscripción de Strava):** desde junio de 2026 Strava exige suscripción para crear una app de su API. Sin ella, añade las carreras a mano. Si la tienes: crea la app, pon el Client ID en `config.js` y el secreto en Supabase, y en la app pulsa **Salud → Conectar Strava**. Desde entonces se sincroniza cada hora, y también con el botón **↻ Strava**.
 
 Hábitos automáticos: **Caminar 6.000 pasos** se marca solo con los pasos del reloj, y **Moverme 30 min** con 30 min de entreno en el día.
 
