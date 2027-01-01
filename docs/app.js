@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY, STRAVA_CLIENT_ID, TMDB_API_KEY } from './config.js';
-import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays, NIGHT, minToY, yToMin } from './lib.js';
+import { ymd, addDays, yearPct, streak, remindAt, fmtMin, pad, weekStart, dayOfYear, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays, NIGHT, minToY, yToMin, parseShopCsv, shopKey } from './lib.js';
 
 const TABLES = ['habits', 'habit_logs', 'tasks', 'cal_categories', 'notes', 'goals', 'goal_entries', 'goal_steps', 'health_daily', 'workouts', 'meals', 'summaries', 'fin_tx', 'shopping', 'wishes', 'debts', 'settings', 'books', 'shows'];
 const THEMES = [['Verde neón', '#3dff9a'], ['Menta', '#3dffd8'], ['Cian', '#3dd8ff'], ['Azul', '#5b8cff'], ['Violeta', '#b07cff'],
@@ -58,7 +58,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => crypto.randomUUID();
 const today = () => ymd(new Date());
 let db, view = location.hash.slice(1) || 'hoy', pendingRender = false, lastView = null;
-let calMode = 'week', calOffset = 0, editW = null, editG = null, stravaOn = false, bank = null, finOffset = 0;
+let calMode = 'week', calOffset = 0, editW = null, editG = null, picker = null, stravaOn = false, bank = null, finOffset = 0;
 
 /* ---------- Almacenamiento ---------- */
 
@@ -190,6 +190,27 @@ async function purgeShop() {
   if (!old.length) return;
   try { for (const x of old) { await db.del('shopping', x.id); S.shopping = S.shopping.filter(i => i.id !== x.id); } } catch { /* se reintenta */ }
   softRender();
+}
+
+// Añade a la compra los productos de un CSV. Lo que ya estaba pendiente no se repite: se queda con la cantidad nueva.
+async function importShop(file) {
+  if (file.size > 3e5) return toast('Ese archivo es demasiado grande para ser una lista de la compra.');
+  const buf = await file.arrayBuffer();
+  let txt = new TextDecoder().decode(buf);
+  if (txt.includes('\uFFFD')) txt = new TextDecoder('windows-1252').decode(buf); // CSV guardado con Excel
+  const items = txt.includes('\0') ? [] : parseShopCsv(txt); // con \0 no es texto (p. ej. un .xlsx)
+  if (!items.length) return toast('No he encontrado productos en ese archivo. ¿Es un CSV?');
+  if (!confirm(`¿Añadir ${items.length} productos a la lista?\n\n${items.slice(0, 8).join('\n')}${items.length > 8 ? `\n… y ${items.length - 8} más` : ''}`)) return;
+  const now = Date.now(), pending = S.shopping.filter(x => !x.done);
+  let kept = 0;
+  const rows = items.map((text, i) => {
+    const old = pending.find(x => shopKey(x.text) === shopKey(text));
+    if (!old) return { id: uid(), text, done: false, done_at: null, created_at: new Date(now + i).toISOString() };
+    kept++;
+    return { ...old, text: text.endsWith(')') ? text : old.text };
+  });
+  await put('shopping', rows);
+  toast(`${rows.length - kept} añadidos${kept ? ` · ${kept} ya estaban` : ''}`);
 }
 
 // row / id: uno o una lista
@@ -709,6 +730,7 @@ const VIEWS = {
       <div class="full grid halves">
       <div class="card"><h2>Lista de la compra</h2>
         <form class="row" data-form="shop"><label class="vh" for="sh">Añadir</label><input id="sh" name="text" placeholder="Añadir producto…" required autocomplete="off"><button class="btn">+</button></form>
+        <button class="btn small" data-act="shopcsv" style="margin-top:10px">Importar CSV</button>
         <ul class="list" style="margin-top:10px">${shop.map(s => `<li class="${s.done ? 'done' : ''}"><button class="check ${s.done ? 'on' : ''}" data-act="shopt" data-id="${s.id}" aria-label="${esc(s.text)}">${s.done ? '✓' : ''}</button><span class="sicon">${ico(pick(SHOP_ICONS, s.text, 'bag'))}</span><span class="grow">${esc(s.text)}</span><button class="x" data-act="delshop" data-id="${s.id}" aria-label="Quitar">×</button></li>`).join('') || '<li class="muted">Lista vacía.</li>'}</ul>
         ${shop.some(s => s.done) ? '<button class="btn small" data-act="clearshop" style="margin-top:10px">Quitar comprados</button>' : ''}</div>
       <div class="card"><h2>Lista de deseos</h2>
@@ -868,6 +890,12 @@ const ACTS = {
   fin: (_, el) => { finOffset += +el.dataset.d; render(); },
   deltx: id => confirm('¿Borrar este movimiento?') && del('fin_tx', id),
   shopt: id => { const x = S.shopping.find(i => i.id === id); put('shopping', { ...x, done: !x.done, done_at: x.done ? null : new Date().toISOString() }); },
+  shopcsv: () => { // fuera de la página: al volver del selector la app se redibuja, y un input de dentro perdería el archivo
+    picker = document.createElement('input');
+    Object.assign(picker, { type: 'file', accept: '.csv,.txt,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel' });
+    picker.onchange = () => picker.files[0] && importShop(picker.files[0]).catch(e => toast('No se pudo importar: ' + e.message));
+    picker.click();
+  },
   delshop: id => del('shopping', id),
   clearshop: () => S.shopping.filter(s => s.done).forEach(s => del('shopping', s.id)),
   wisht: id => toggle('wishes', id),

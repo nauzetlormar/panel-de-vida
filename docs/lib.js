@@ -113,3 +113,36 @@ export function weeklyDays(day, until) {
 export const NIGHT = 360;
 export const minToY = (m, hourH, open) => { const n = open ? 6 * hourH : hourH; return m < NIGHT ? (m / NIGHT) * n : n + ((m - NIGHT) / 60) * hourH; };
 export const yToMin = (y, hourH, open) => { const n = open ? 6 * hourH : hourH; return y < n ? (y / n) * NIGHT : NIGHT + ((y - n) / hourH) * 60; };
+
+// Para no repetir productos: sin la cantidad entre paréntesis del final, tildes ni mayúsculas.
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+export const shopKey = s => plain(s.replace(/\s*\([^()]*\)\s*$/, ''));
+
+// CSV de la lista de la compra → ['Pollo (1 kg)', …]. Separador , ; o tabulador; la cabecera es opcional (sin ella: producto, cantidad).
+export function parseShopCsv(txt) {
+  const src = txt.replace(/^\uFEFF/, ''), count = c => src.slice(0, 2000).split(c).length;
+  const sep = [';', '\t', ','].reduce((a, c) => count(c) > count(a) ? c : a), rows = [[]];
+  let cell = '', quoted = false;
+  const endCell = () => { rows.at(-1).push(cell.replace(/\s+/g, ' ').trim()); cell = ''; };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) { if (c !== '"') cell += c; else if (src[i + 1] === '"') { cell += c; i++; } else quoted = false; }
+    else if (c === '"' && !cell.trim()) { quoted = true; cell = ''; }
+    else if (c === sep) endCell();
+    else if (c === '\n') { endCell(); rows.push([]); }
+    else cell += c;
+  }
+  endCell();
+  const find = (r, re) => r.findIndex(x => re.test(plain(x)));
+  const NAME = /^(productos?|alimentos?|ingredientes?|articulos?|items?|nombre|product|food|ingredient|name)\b/;
+  const h = rows.slice(0, 6).findIndex(r => find(r, NAME) >= 0 && (r.length === 1 || r.filter(Boolean).length > 1)), head = rows[h];
+  const n = head ? find(head, NAME) : 0, q = head ? find(head, /^(cantidad|cant\b|peso|gramos|quantity|qty|amount)/) : 1, u = head ? find(head, /^(unidad|uds?\b|medida|unit)/) : -1;
+  const out = new Map(); // el mismo producto en varias filas: una sola línea con todas sus cantidades
+  for (const r of rows.slice(h + 1)) {
+    const name = (r[n] ?? '').slice(0, 120), qty = [r[q], r[u]].filter(Boolean).join(' ').slice(0, 60), k = shopKey(name);
+    if (!k) continue;
+    if (!out.has(k)) out.set(k, { name, qty: [] });
+    if (qty) out.get(k).qty.push(qty);
+  }
+  return [...out.values()].map(x => x.qty.length ? `${x.name} (${x.qty.join(' + ')})` : x.name);
+}

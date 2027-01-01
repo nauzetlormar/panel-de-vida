@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays, minToY, yToMin } from '../docs/lib.js';
+import { streak, remindAt, yearPct, ymd, parseTime, fmtTime, goalProgress, layoutDay, holidays, shopExpired, autoEntries, weeklyDays, minToY, yToMin, parseShopCsv, shopKey } from '../docs/lib.js';
 import { categorize, txFromEB } from '../supabase/functions/_shared/finance.ts';
 import { mergeWorkout, ruleMet } from '../supabase/functions/_shared/workouts.ts';
 import { aggregate, sleepTotals } from '../supabase/functions/health-ingest/aggregate.ts';
@@ -182,4 +182,14 @@ test('agenda: la madrugada unida ocupa una hora y la conversión es reversible',
   assert.deepEqual([0, 180, 360, 420, 1440].map(m => minToY(m, 48, false)), [0, 24, 48, 96, 48 * 19]);
   assert.deepEqual([0, 180, 360, 1440].map(m => minToY(m, 48, true)), [0, 144, 288, 48 * 24]);
   for (const open of [true, false]) for (const m of [0, 90, 359, 360, 615, 1440]) assert.ok(Math.abs(yToMin(minToY(m, 48, open), 48, open) - m) < 1e-9);
+});
+
+test('lista de la compra desde CSV: separadores, comillas, cabecera opcional y repetidos', () => {
+  assert.deepEqual(parseShopCsv('\uFEFFCategoría,Producto,Cantidad,Unidad\r\nCarne,"Pollo, pechuga",1.5,kg\r\nFruta,Plátanos,6,\r\n,,,\r\n'), ['Pollo, pechuga (1.5 kg)', 'Plátanos (6)']);
+  assert.deepEqual(parseShopCsv('Alimento;Cantidad\nArroz;1,5 kg\nHuevos;12\nArroz;500 g'), ['Arroz (1,5 kg + 500 g)', 'Huevos (12)']);
+  assert.deepEqual(parseShopCsv('Avena,500 g\nLeche,2 L'), ['Avena (500 g)', 'Leche (2 L)']);
+  assert.deepEqual(parseShopCsv('Producto\nAvena\n"Queso ""light"""'), ['Avena', 'Queso "light"']);
+  assert.deepEqual(parseShopCsv('Lista semana 1,\nIngrediente,Peso\nSalmón,300 g'), ['Salmón (300 g)']);
+  assert.deepEqual(parseShopCsv('\n\n'), []);
+  assert.equal(shopKey('Plátanos (6)'), shopKey('platanos'));
 });
